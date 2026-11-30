@@ -1,0 +1,38 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+- `core/`: Android-independent Kotlin models, profitability rules, offer parsers, and tracking. JVM tests live in `src/test/kotlin/`.
+- `app/`: Android app (`com.fadetechs.conviene`) using Compose, Hilt, Room, DataStore, accessibility, and local OCR. Sources are in `src/main/kotlin/`, resources in `src/main/res/`, unit tests in `src/test/`, and device tests in `src/androidTest/`.
+- `server/`: Ktor API, Google Play verification, and PostgreSQL persistence; tests in `src/test/kotlin/`.
+- `docs/`: production setup, validation evidence, API contracts, and anonymous screenshots under `docs/images/`. Administrative routes in `docs/CONTRATO_ADMIN.md` are proposed, not implemented. No React frontend exists yet.
+
+## Build, Test, and Development Commands
+
+Use JDK 17 and Android SDK 36. Run the checked-in Gradle wrapper from the repository root; PowerShell examples:
+
+```powershell
+.\gradlew.bat :core:test :server:test :app:testDebugUnitTest
+.\gradlew.bat :app:assembleDebug :app:lintDebug
+.\gradlew.bat :app:assembleDebugAndroidTest
+.\gradlew.bat -PserverOnly :server:test :server:installDist
+.\gradlew.bat -PserverOnly :server:run
+```
+
+These run JVM checks, build/lint Android, build instrumentation tests, package the server without Android SDK, and start the API, respectively. Server startup requires the environment documented in `docs/PRODUCCION.md` and initializes database tables. Default API port: `8080`. Debug APK: `app/build/outputs/apk/debug/app-debug.apk`. On Unix, use `./gradlew`.
+
+## Coding Style & Naming Conventions
+
+Follow official Kotlin style with four-space indentation, `PascalCase` types, `camelCase` functions/properties, and matching class filenames. Keep financial arithmetic in `BigDecimal` and business rules in `core`; do not infer missing trip data. Preserve unrelated platform adapters when changing Uber or DiDi. Android Lint is configured; no standalone formatter is configured.
+
+## Testing Guidelines
+
+Use Kotlin Test/JUnit 4, Ktor test hosting, and Compose/UI Automator for Android. Name files `*Test.kt` and methods descriptively, such as `usesAcceptPriceInsteadOfCounterOffers`. No numeric coverage threshold is configured. Add focused regressions for changed parsing, calculations, authorization, or lifecycle behavior. Execute instrumentation on an explicitly selected test emulator, never the driver's live phone. Distinguish synthetic OCR evidence from live-platform validation.
+
+## Commit & Pull Request Guidelines
+
+Recent history uses `feat: ...` subjects in English or Spanish. Keep subjects concise and imperative; use an appropriate change prefix. PRs should explain the problem, resulting behavior, affected modules, validation performed, and remaining limitations. Link relevant issues and include screenshots for UI changes.
+
+## Security & Configuration
+
+Keep credentials, signing keys, `.env`, `local.properties`, logs, and generated builds untracked. Never commit passenger screenshots or purchase tokens. Require authorization for persistent database changes; do not reset volumes to fix migrations. Keep debug development access separate from release subscription verification.
