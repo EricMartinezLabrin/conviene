@@ -92,4 +92,35 @@ class ScreenReadingDisclosureTest {
             runBlocking { prefs.setScreenReadingConsent(previousConsent) }
         }
     }
+
+    @Test fun consentCanBeWithdrawnFromHomeAndStopsTheRadar() {
+        val prefs = Preferences(compose.activity)
+        val previousConsent = runBlocking { prefs.screenReadingConsent.first() }
+        runBlocking { prefs.setScreenReadingConsent(true) }
+        lateinit var vm: AppViewModel
+        compose.runOnIdle {
+            vm = ViewModelProvider(compose.activity)[AppViewModel::class.java]
+            // Only the in-memory flag: no service or screen reader is started by this test.
+            vm.radar.active.value = true
+        }
+        try {
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("revoke_screen_reading").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("revoke_screen_reading").performScrollTo().performClick()
+            compose.waitUntil(5_000) { !vm.radar.active.value && !runBlocking { prefs.screenReadingConsent.first() } }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("revoke_screen_reading").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithText("Aviso de lectura pendiente", substring = true).performScrollTo().assertIsDisplayed()
+            assertTrue(vm.radar.message.value.startsWith("Consentimiento retirado"))
+        } finally {
+            compose.runOnIdle { vm.stopRadar() }
+            runBlocking { prefs.setScreenReadingConsent(previousConsent) }
+        }
+    }
+
+    @Test fun privacyPolicyEntryIsReachableFromSettingsAndPremium() {
+        val tag = if (BuildConfig.PRIVACY_POLICY_URL.startsWith("https://")) "privacy_policy" else "privacy_policy_missing"
+        for (tab in listOf("nav_settings", "nav_premium")) {
+            compose.onNodeWithTag(tab).performClick()
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        }
+    }
 }

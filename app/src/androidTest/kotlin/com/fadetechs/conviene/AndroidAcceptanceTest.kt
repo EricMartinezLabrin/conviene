@@ -61,16 +61,23 @@ class AndroidAcceptanceTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
         }
         val config = DriverConfig(energyPrice = decimal("20"), efficiency = 10.0, maintenancePerKm = decimal("1"), greenKm = decimal("6"), greenHour = decimal("180"), yellowKm = decimal("4"), yellowHour = decimal("100"), dailyGoal = decimal("1000"), configured = true, overlaySeconds = 30)
-        runBlocking { Preferences(ApplicationProvider.getApplicationContext()).saveConfig(config) }
-        compose.onNodeWithTag("nav_home").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Simular oferta sin suscripción").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Simular oferta sin suscripción").performScrollTo().performClick()
-        val device = UiDevice.getInstance(instrumentation)
-        assertTrue("Native overlay did not appear", device.wait(Until.hasObject(By.textContains("PRUEBA ·")), 10_000))
-        device.findObject(By.text("Detalle")).click()
-        assertTrue(device.wait(Until.hasObject(By.textContains("Mantenimiento:")), 5000))
-        device.findObject(By.text("Cerrar")).click()
-        assertTrue(device.wait(Until.gone(By.textContains("PRUEBA ·")), 5000))
+        val prefs = Preferences(ApplicationProvider.getApplicationContext())
+        val previousConsent = runBlocking { prefs.screenReadingConsent.first() }
+        // Simulation must keep working when screen-reading consent was declined or withdrawn.
+        runBlocking { prefs.saveConfig(config); prefs.setScreenReadingConsent(false) }
+        try {
+            compose.onNodeWithTag("nav_home").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Simular oferta sin suscripción").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Simular oferta sin suscripción").performScrollTo().performClick()
+            val device = UiDevice.getInstance(instrumentation)
+            assertTrue("Native overlay did not appear", device.wait(Until.hasObject(By.textContains("PRUEBA ·")), 10_000))
+            device.findObject(By.text("Detalle")).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Mantenimiento:")), 5000))
+            device.findObject(By.text("Cerrar")).click()
+            assertTrue(device.wait(Until.gone(By.textContains("PRUEBA ·")), 5000))
+        } finally {
+            runBlocking { prefs.setScreenReadingConsent(previousConsent) }
+        }
     }
     @Test fun detectorNotificationFollowsStopAndPreservesCause() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

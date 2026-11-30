@@ -1,103 +1,107 @@
 # Diagnóstico de publicación — Conviene
 
-Revisión: 30 de noviembre de 2026. Base examinada: `9237707f4ed8d87c0fac5ad659343dfde1b17f4a`.
-El propietario confirmó que Conviene todavía no está creada en ninguna tienda.
+Revisión: 30 de noviembre de 2026, sobre la propuesta `codex/store-readiness` (`7f5e99e`) y la rama
+`claude/android-play-readiness`. Conviene todavía no está creada en ninguna tienda. Evidencia de pruebas en
+[VALIDACION.md](VALIDACION.md#revisión-para-publicación--30-de-noviembre-de-2026).
 
-## Decisión recomendada
+## Estado comprobado en código
 
-Preparar primero la publicación Android conservando Kotlin, Compose y el comportamiento del motor.
-La primera versión iPhone necesita un alcance propio: el repositorio no contiene cliente iOS
-y la lectura por AccessibilityService más el overlay de WindowManager no tiene una conversión directa.
-No iniciar una reescritura general ni vender paridad del radar antes de un prototipo iOS comprobado.
-
-## Lo que existe
-
-| Área | Estado comprobado en código |
+| Área | Estado |
 | --- | --- |
-| Android | Kotlin/Compose, paquete `com.fadetechs.conviene`, minSdk 26, targetSdk/compileSdk 36. |
-| Función principal | Lectura de ofertas Uber/DiDi/inDrive, accesibilidad y OCR local, panel sobre otras apps. No acepta ni rechaza viajes. |
-| Finanzas | Viajes, gastos, jornadas, reportes y configuración local con Room/DataStore; aritmética BigDecimal. |
-| Monetización | Google Play Billing 8.0.0, mensual/anual, verificación Ktor y notificaciones RTDN. |
-| Producción | La documentación declara servidor, credenciales y productos pendientes. No se comprobó un servicio externo real. |
-| iPhone | No hay proyecto Xcode, SwiftUI, destinos Kotlin/Native ni integración StoreKit. `core` es JVM y utiliza `java.math.BigDecimal`. |
-| Cuentas, publicidad y contenido compartido | No se encontraron cuentas propias, SDK publicitario ni publicación de contenido de usuarios en el código revisado. |
+| Android | Kotlin/Compose, `com.fadetechs.conviene`, minSdk 26, target/compile 36, AGP 8.10.1, versión 1 (1.0.0). |
+| Radar | AccessibilityService (texto + `takeScreenshot` en Android 11+), MediaProjection como alternativa, ML Kit OCR local, overlay `TYPE_APPLICATION_OVERLAY`. No acepta ni rechaza viajes. |
+| Compatibilidad real | Parsers con regresiones de capturas aportadas (DiDi MX, UberX MX). Ninguna plataforma validada en vivo. |
+| Finanzas | Viajes, gastos, extras, jornadas y reportes locales (Room/DataStore, `BigDecimal`). |
+| Suscripciones | Billing 8.0.0, `conviene_premium` mensual/anual, restauración, enlace de cancelación, verificación en servidor Ktor + RTDN. Servidor no desplegado; productos no creados. |
+| iPhone | No hay cliente iOS. `core` es JVM (`java.math.BigDecimal`). |
 
-## Cambios pequeños de esta propuesta
+## Revisión de la propuesta del PR #1
 
-- Avisos separados de accesibilidad y captura, con aceptación afirmativa y opción de rechazar.
-  Consentimiento de lectura versionado y persistido; la lectura real se bloquea si falta,
-  incluso cuando el permiso de Android se habilitó por fuera de la app. La simulación no lo exige.
-- Bloqueo de apertura de compra cuando la URL del servidor no es una base HTTPS válida; la verificación utiliza la misma validación.
-- Pruebas del consentimiento y de la configuración de facturación.
-- Flujo de GitHub Actions para pruebas JVM, Android Lint, compilación debug y compilación de pruebas instrumentadas.
+| Cambio | Decisión | Evidencia |
+| --- | --- | --- |
+| Avisos de accesibilidad y captura con aceptación afirmativa | Conservado | Instrumentadas: rechazar no abre ajustes ni captura; aceptar sí. |
+| Consentimiento versionado que bloquea toda lectura | Conservado | Instrumentadas nuevas: sin consentimiento o retirado no se analiza. |
+| Filtro de plataformas deshabilitadas en servicios | Conservado | Instrumentada nueva con control positivo. |
+| Bloqueo de compra con URL de servidor inválida | Conservado | 4 pruebas JVM. |
+| Workflow de GitHub Actions | Conservado | Compila, JVM y Lint en verde; **no** ejecuta instrumentadas. |
+| `CLAUDE_CODE_PUBLICACION.md` | Retirado | Era un encargo para un agente, ya ejecutado. |
+| Faltaba retirar el consentimiento dentro de la app | Corregido | Botón en Inicio → Permisos y lectura. |
 
-Estos cambios no despliegan el servidor, no firman una publicación y no acreditan aprobación de las tiendas.
+## Cambios de esta rama
 
-## Pendientes Android, en orden
+- Retirada del consentimiento de lectura desde Inicio: detiene radar y captura.
+- Enlace a la política de privacidad en Ajustes y Premium, desde `-PprivacyPolicyUrl`.
+- Las tareas release fallan sin `billingApiUrl` y `privacyPolicyUrl` HTTPS públicas.
+- Precios con periodos legibles («Gratis durante 7 días, luego … cada mes») en lugar de `P7D`/`P1M`.
+- `gradlew` ejecutable en Unix; pruebas nuevas descritas en VALIDACION.md.
+- Borrador de política e inventario de datos: [PRIVACIDAD_BORRADOR.md](PRIVACIDAD_BORRADOR.md).
 
-1. **Identidad de publicación.** Confirmar titular de Play Console, países iniciales, soporte y política pública de privacidad.
-   No cambiar el paquete sin una decisión explícita; una publicación futura quedará ligada a esa identidad.
-2. **Privacidad dentro de la app.** Publicar una política con titular, contacto, uso de accesibilidad/capturas,
-   ubicación de estacionamiento, finanzas locales y datos de compras/servidor; enlazarla desde Ajustes y Premium.
-   Revisar también los datos enviados por dependencias. Procesamiento local no permite deducir automáticamente
-   que todos los apartados de Data Safety sean «sin recolección».
-3. **Accesibilidad y primer plano.** Completar declaración y video en Play Console, incluyendo aviso,
-   rechazo, aceptación, activación, radar y detención. Conviene no se presenta como herramienta para discapacidad.
-   Justificar `specialUse` y declarar `mediaProjection`; mantener el control humano de aceptar/rechazar viajes.
-4. **Compras reales.** Crear `conviene_premium`, planes `monthly`/`annual` y ofertas elegibles;
-   desplegar API HTTPS/PostgreSQL con credenciales externas y configurar RTDN. Probar compra, restauración,
-   cancelación, vencimiento, revocación, pago pendiente y fallo temporal del servidor desde una instalación de Play.
-   La validación de URL evita una configuración inválida, pero no demuestra que el servidor esté disponible.
-5. **Servidor operativo.** Dimensionar el límite interno de 30 verificaciones/minuto por conexión directa si hay proxy;
-   los clientes pueden compartir IP local. Definir retención y respaldos. No borrar volúmenes para resolver migraciones.
-6. **Binario.** Compilar AAB firmado con clave externa y Play App Signing. Inspeccionar las bibliotecas `.so`
-   incorporadas por dependencias y verificar páginas de 16 KB en el binario real; no inferir incompatibilidad o compatibilidad por usar Kotlin.
-7. **Prueba funcional corta.** Ofertas reales en un dispositivo de pruebas, sin conducir mientras se opera:
-   plataformas/países efectivamente anunciados, consentimiento/rechazo, revocación, captura, rotación,
-   proceso terminado y detención. No usar pruebas sintéticas como evidencia de compatibilidad comercial total.
-8. **Ficha y revisión.** Icono de tienda, capturas reales sin pasajeros, descripción exacta, clasificación,
-   Data Safety, instrucciones del revisor y disponibilidad de backend durante revisión.
-   Si la cuenta es personal y fue creada después del 13-11-2023, comprobar el requisito de 12 testers/14 días.
+## Requisitos Google Play verificados (30-11-2026)
 
-El target 36 actual satisface el requisito general vigente al revisar; no hace falta migrar el proyecto solo por ese punto.
-Ni compilar ni completar el aviso garantizan que Google apruebe el uso de accesibilidad.
+| Requisito | Estado de Conviene | Fuente |
+| --- | --- | --- |
+| Apps nuevas: target API 36 desde 31-08-2026 | Cumple | [Target API](https://support.google.com/googleplay/android-developer/answer/11926878) |
+| Páginas de 16 KB (target 35+, código nativo) | `.so` y APK verificados; AAB en VALIDACION.md | [Page sizes](https://developer.android.com/guide/practices/page-sizes) |
+| Billing 8+ (8 vale hasta 31-08-2027) | 8.0.0 cumple; 9.1.0 disponible, opcional | [Deprecation FAQ](https://developer.android.com/google/play/billing/deprecation-faq) |
+| Accesibilidad: declaración, divulgación destacada, consentimiento afirmativo, vídeo | Divulgación y rechazo implementados; declaración y vídeo pendientes | [Accessibility API](https://support.google.com/googleplay/android-developer/answer/10964491) |
+| FGS: declaración por tipo con vídeo | `specialUse` con subtipo declarado; pendiente en Console | [FGS](https://support.google.com/googleplay/android-developer/answer/13392821) |
+| Política de privacidad en Console **y** dentro de la app | Enlace listo; falta URL pública | [User Data](https://support.google.com/googleplay/android-developer/answer/10144311) |
+| Suscripciones: precio, frecuencia, renovación, prueba y cancelación visibles | Cumple en UI; validar con productos reales | [Subscriptions](https://support.google.com/googleplay/android-developer/answer/9900533) |
+| Cuenta personal nueva: 12 testers × 14 días | Depende del tipo de cuenta | [Testing](https://support.google.com/googleplay/android-developer/answer/14151465) |
+| Verificación de desarrolladores Android (desde 30-09-2026) | Revisar en Console | [Verificación](https://support.google.com/googleplay/android-developer/answer/16984799) |
 
-## Alcance iPhone para decidir con el propietario
+## Riesgos de revisión que no resuelve el código
 
-| Opción | Trabajo y límite |
-| --- | --- |
-| Cliente SwiftUI específico | Calculadora, viajes/gastos, reportes, ajustes, estacionamiento e importación voluntaria de capturas con PhotosPicker + Vision OCR. Reutilizar reglas y casos numéricos del motor Android. |
-| Radar continuo experimental | Prototipo aparte con APIs públicas de captura consentida; no acredita overlay global ni lectura equivalente de otras apps. Decidir solo tras evidencia en un iPhone real. |
+1. **Términos de las plataformas.** Device and Network Abuse prohíbe usar un servicio de forma que viole sus términos.
+   No se han revisado los términos de Uber, DiDi e inDrive para conductores. Decisión y responsabilidad del titular.
+2. **`mediaProjection` para OCR.** El caso listado por Play es proyectar a otra pantalla; OCR local sería un caso
+   personalizado sin aceptación garantizada. En Android 11+ el radar ya captura por accesibilidad sin este servicio.
+   Opciones: declararlo y justificarlo, o retirar la alternativa MediaProjection y subir minSdk a 30 (pierde Android 8–10).
+3. **Ubicación precisa.** Desde 27-01-2027 Play pide justificar `ACCESS_FINE_LOCATION` (alcance por confirmar).
+   Hoy solo se usa al guardar el estacionamiento.
+4. **Aprobación de accesibilidad.** Ni el aviso ni la compilación garantizan que Google acepte el uso declarado.
 
-Para una versión iOS con Premium se necesita StoreKit y verificación de transacciones Apple;
-Google Play Billing no cubre compras de App Store. Apple exige actualmente Xcode 26+ y SDK iOS 26+ para subir builds.
+## Pendientes Android que requieren al titular
 
-No afirmar que iOS jamás permite capturar pantalla: ReplayKit admite flujos iniciados por el usuario.
-La documentación actual también describe ScreenCaptureKit en iOS 27+, cuya disponibilidad y soporte
-en los teléfonos objetivo deben verificarse antes de adoptarlo. Ninguna de estas fuentes demuestra
-un panel interactivo general sobre Uber/DiDi/inDrive. La ventana UIKit de una app pertenece a su propia escena.
+1. Titular de la cuenta de Play Console, tipo de cuenta (personal/organización) y verificación de desarrollador.
+2. Correo de soporte, URL pública de la política (completar [el borrador](PRIVACIDAD_BORRADOR.md)) y plazo de conservación.
+3. Dominio HTTPS y despliegue del servidor con PostgreSQL, credenciales de Play fuera del repo y Pub/Sub (PRODUCCION.md).
+4. Producto `conviene_premium`, planes `monthly`/`annual`, precios MX/CL y prueba de 7 días.
+5. Clave de subida (fuera del repo) y Play App Signing; primer AAB firmado a prueba interna.
+6. Compra, prueba, restauración, cancelación, vencimiento y RTDN con cuentas tester instalando desde Play.
+7. Vídeos: aviso → rechazar → volver a mostrar → aceptar → activar accesibilidad → radar → detener;
+   y uso del overlay (`specialUse`). Usar un dispositivo de pruebas con ofertas reales, sin conducir.
+8. Ficha: icono 512 px, gráfico 1024×500, capturas sin datos de pasajeros, descripción que documente la accesibilidad,
+   Data safety coherente con la política, clasificación de contenido e instrucciones para el revisor.
 
-## Evidencia y límites de esta revisión
+## iPhone — decisión de alcance pendiente
 
-- Se inspeccionaron fuentes Android, motor, facturación, servidor, pruebas y documentación del commit base.
-- `docs/VALIDACION.md` contiene resultados previos del desarrollador. No se presentan como pruebas repetidas en esta revisión.
-- Intento local: `bash ./gradlew -PserverOnly :core:test :server:test :server:installDist`.
-  Falló antes de compilar al descargar Gradle 8.11.1: `java.net.SocketException: Network is unreachable`.
-  El entorno local tampoco contiene Android SDK ni JDK 17.
-- El workflow compila pruebas instrumentadas, pero no las ejecuta. Requieren emulador aislado o dispositivo elegido para pruebas.
-- No se accedió a Play Console/App Store Connect, no hay AAB de producción comprobado y no se ejecutó Claude Code en este entorno.
-  La coordinación pendiente está en [CLAUDE_CODE_PUBLICACION.md](CLAUDE_CODE_PUBLICACION.md).
+No se ha iniciado un cliente iOS. Fuentes oficiales de Apple consultadas el 30-11-2026.
 
-## Fuentes oficiales consultadas
+| Función Android | En iOS | Vía pública |
+| --- | --- | --- |
+| Leer texto de Uber/DiDi/inDrive (AccessibilityService) | **No** | No existe API para leer otra app ([seguridad](https://support.apple.com/guide/security/security-of-runtime-process-sec15bfe098e/web)) |
+| Panel flotante interactivo sobre otra app | **No** | Sustitutos parciales: PiP (riesgo de revisión), Live Activity, notificación |
+| Captura continua + OCR de otras apps | **Parcial, solo iOS 27+** | [ScreenCaptureKit iOS](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios): pantalla completa con selector del sistema; segundo plano por prototipar |
+| OCR de captura que el conductor importa | Sí | PhotosPicker o Share Extension + Vision |
+| Calculadora, finanzas, reportes, estacionamiento | Sí | SwiftUI + almacenamiento local + Core Location |
+| Premium | Sí, con StoreKit 2 | App Store Server API / Notifications V2; Google Play no desbloquea iOS salvo que también se venda en iOS (3.1.3(b)) |
 
-- [Google Play: API objetivo](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en-en).
-- [Google Play: AccessibilityService y consentimiento](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en).
-- [Android: MediaProjection](https://developer.android.com/media/grow/media-projection).
-- [Android: páginas de 16 KB](https://developer.android.com/guide/practices/page-sizes).
-- [Google Play: datos y privacidad](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en).
-- [Google Play: pruebas para nuevas cuentas personales](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
-- [Apple: requisitos de SDK](https://developer.apple.com/news/upcoming-requirements/?id=04282026a).
-- [Apple: App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/).
-- [Apple: ventanas de la propia app](https://developer.apple.com/documentation/UIKit/UIWindowScene).
-- [Apple: captura ReplayKit y consentimiento](https://support.apple.com/en-gb/guide/security/seca5fc039dd/web).
-- [Apple: captura ScreenCaptureKit en iOS](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios).
+Opciones:
+
+- **A. Cliente SwiftUI sin radar (recomendada).** Calculadora de oferta, finanzas, reportes, estacionamiento e importación
+  voluntaria de capturas con Vision. Las reglas de `core` (~400 líneas) se portan a Swift con `Decimal` y se comparan
+  contra los mismos casos numéricos de las pruebas JVM. Es la de menor trabajo con utilidad real y bajo riesgo de revisión.
+- **B. A + prototipo de radar con ScreenCaptureKit.** Solo iOS 27+, captura de pantalla completa con indicador,
+  aviso por notificación o Live Activity en lugar de panel. Riesgos 2.5.14, 2.5.4, 5.1.1 y 5.2.2 (términos de terceros);
+  conviene consultar a App Review antes de invertir.
+- **Descartado sin evidencia nueva:** Flutter, React Native o Kotlin Multiplatform. El radar, que es lo difícil, no depende
+  del framework; `core` es pequeño y portarlo cuesta menos que migrar el proyecto.
+
+Decisiones necesarias del titular: opción A o B; Premium en iOS desde la primera versión o versión gratuita inicial;
+titular de Apple Developer Program (99 USD/año).
+
+Bloqueo técnico en esta Mac: tiene macOS 15.3.1 y solo Command Line Tools. Xcode 26 (obligatorio para subir desde
+28-04-2026) requiere macOS 15.6 o posterior; Xcode 27 (SDK iOS 27) requiere macOS Tahoe 26.6
+([requisitos](https://developer.apple.com/xcode/system-requirements/), [subidas](https://developer.apple.com/news/upcoming-requirements/)).
+Actualizar macOS e instalar Xcode es una decisión del propietario del equipo.

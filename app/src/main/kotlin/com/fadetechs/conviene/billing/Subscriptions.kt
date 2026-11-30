@@ -20,7 +20,7 @@ import kotlin.coroutines.resumeWithException
 
 data class Plan(val product: ProductDetails, val offer: ProductDetails.SubscriptionOfferDetails) {
     val title get() = if (offer.basePlanId == "annual") "Anual" else "Mensual"
-    val price get() = offer.pricingPhases.pricingPhaseList.joinToString(" → ") { "${it.formattedPrice} / ${it.billingPeriod}" }
+    val price get() = describePricing(offer.pricingPhases.pricingPhaseList.map { PricePhase(it.formattedPrice, it.billingPeriod, it.priceAmountMicros) })
     val hasTrial get() = offer.pricingPhases.pricingPhaseList.firstOrNull()?.let { it.priceAmountMicros == 0L && it.billingPeriod == "P7D" } == true
 }
 @Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {

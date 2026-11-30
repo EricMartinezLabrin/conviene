@@ -51,6 +51,16 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
 @Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
 }
+/** The public URL comes from the build (-PprivacyPolicyUrl); release tasks refuse to build without it. */
+@Composable private fun PrivacyPolicyLink(vm: AppViewModel) {
+    val context = LocalContext.current
+    val url = BuildConfig.PRIVACY_POLICY_URL
+    if (url.startsWith("https://")) TextButton({
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { vm.error.value = "No se pudo abrir la política de privacidad" }
+    }, modifier = Modifier.testTag("privacy_policy")) { Text("Política de privacidad") }
+    else Text("Política de privacidad pendiente de publicar: esta compilación no tiene URL configurada.",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("privacy_policy_missing"))
+}
 @Composable private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 @Composable private fun Field(label: String, value: String, change: (String) -> Unit, numeric: Boolean = true) {
     OutlinedTextField(value, change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -108,6 +118,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     val capturing by vm.radar.capturing.collectAsStateWithLifecycle()
     val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle()
     val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle()
+    val consent by vm.screenReadingConsent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { delay(1000); now = System.currentTimeMillis() } }
@@ -149,6 +160,10 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
             OutlinedButton(accessibility) { Text("Accesibilidad: ${if(accessibilityEnabled(context)) "concedida" else "pendiente"}") }
             OutlinedButton(notifications) { Text("Permitir notificaciones") }
             OutlinedButton(capture, enabled = active && !capturing) { Text(if(capturing) "OCR activo" else "Autorizar sesión OCR") }
+            if(consent) {
+                Text("Aviso de lectura aceptado. Puedes retirarlo cuando quieras; el radar y la captura se detienen.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton({ vm.revokeScreenReadingConsent() }, modifier = Modifier.testTag("revoke_screen_reading")) { Text("Retirar consentimiento de lectura") }
+            } else Text("Aviso de lectura pendiente: se muestra al pulsar Accesibilidad. Sin aceptarlo no se lee ni se captura la pantalla.", style = MaterialTheme.typography.bodySmall)
         }
         evaluations.forEach { EvaluationPanel(it.evaluation) }
         Panel {
@@ -243,6 +258,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
         Button({ vm.saveConfig(draft) { saved = true } }, modifier = Modifier.fillMaxWidth()) { Text("Guardar configuración") }
         if(saved) Text("Configuración guardada")
         Text("Rendimiento real: divide los kilómetros desde la última carga completa entre los litros de la siguiente carga completa. Registra ambas cargas y sus odómetros en Finanzas.")
+        PrivacyPolicyLink(vm)
     }
 }
 
@@ -482,6 +498,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         OutlinedButton({ vm.subscriptions.connect() }, enabled = !busy) { Text(if(busy) "Verificando…" else "Restaurar / verificar compras") }
         TextButton({ runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions?sku=conviene_premium&package=${activity.packageName}"))) }.onFailure { vm.error.value = "No se pudo abrir Google Play" } }) { Text("Administrar o cancelar en Google Play") }
         Text("Sin conexión: hasta 24 horas desde la última verificación, sin superar el vencimiento confirmado. Cancelar detiene la renovación; no elimina tus datos.", style = MaterialTheme.typography.bodySmall)
+        PrivacyPolicyLink(vm)
     }
     selected?.let { plan -> AlertDialog(onDismissRequest = { selected = null }, title = { Text("Suscripción ${plan.title.lowercase()}") },
         text = { Text("${plan.price}\n${if(plan.hasTrial) "La prueba dura 7 días para usuarios elegibles. " else ""}La suscripción se renueva automáticamente y Google Play cobrará según las condiciones mostradas antes de confirmar. Puedes cancelar en Google Play antes de la renovación.") },

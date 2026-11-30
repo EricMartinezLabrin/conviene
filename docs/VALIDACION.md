@@ -1,5 +1,30 @@
 # Validación y evidencia pendiente
 
+## Revisión para publicación — 30 de noviembre de 2026
+
+Mac mini (macOS 15.3.1, arm64), JDK 17.0.20, AGP 8.10.1, SDK 36. Instrumentadas en un emulador **dedicado** `conviene_test`
+(Pixel 7, Android 16 / API 36, Google APIs, sin Play Store), seleccionado con `ANDROID_SERIAL=emulator-5580`.
+No se usó ningún teléfono físico ni el emulador de otro proyecto. Registros fuera del repositorio.
+
+| Comprobación | Rama del PR #1 (`7f5e99e`) | Esta rama |
+| --- | --- | --- |
+| Motor (`:core:test`) | 36/36 | 36/36 |
+| Servidor (`:server:test`, Google simulado) | 4/4 | 4/4 |
+| App JVM (`:app:testDebugUnitTest`) | 8/8 | 12/12 (+4 precios legibles) |
+| Android Lint | 0 errores, 34 avisos | 0 errores, 37 avisos |
+| Instrumentadas en `conviene_test` | 11/11 | 15/15 |
+
+Las instrumentadas nuevas cubren: plataforma deshabilitada no se analiza ni se guarda (con control positivo al habilitarla),
+consentimiento ausente o retirado bloquea la lectura, retirada del consentimiento desde Inicio detiene el radar,
+enlace o aviso de política de privacidad en Ajustes y Premium, y simulación funcionando con el consentimiento rechazado.
+Todas usan datos sintéticos: **no validan ofertas reales ni compatibilidad con Uber, DiDi o inDrive**.
+
+Páginas de 16 KB: las `.so` de 64 bits incluidas (ML Kit OCR 17.0.0 común, androidx graphics-path, DataStore) tienen
+segmentos `LOAD` alineados a `0x4000`; el APK debug pasa `zipalign -c -P 16`. El AAB release declara `PAGE_ALIGNMENT_16K`; los cuatro APK por ABI generados con bundletool 1.18.0 pasan `zipalign -c -P 16` y sus `.so` de 64 bits mantienen `0x4000`. Falta la comprobación en Play Console con el AAB firmado.
+
+Compras: **no probadas**. No existe app en Play Console, productos, servidor desplegado ni URL de privacidad.
+Acceso dev: además de `AccessPolicyTest`, se activó Premium de desarrollo en el APK debug y se instaló encima el APK release (firmado solo para prueba local con la clave debug estándar, conservando datos). Release no mostró el panel de desarrollo y el estado quedó «Pendiente de verificar»; Inicio pidió activar la prueba. Release sin `-PbillingApiUrl` o `-PprivacyPolicyUrl` HTTPS falla en `checkReleaseConfiguration`; el binario de inspección se generó con `-PskipReleaseChecks=true` y no es subible.
+
 ## Comprobación realizada el 29 de noviembre de 2026
 
 - Motor: 10 pruebas JVM aprobadas.

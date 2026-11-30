@@ -20,6 +20,7 @@ import javax.inject.Inject
     val entitlement = prefs.entitlement.stateIn(viewModelScope, SharingStarted.Eagerly, Entitlement())
     val ledger = repository.ledger.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ledger())
     val parking = prefs.parking.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val screenReadingConsent = prefs.screenReadingConsent.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val error = MutableStateFlow<String?>(null)
     val editTripId = MutableStateFlow<String?>(null)
     init { subscriptions.connect() }
@@ -46,4 +47,12 @@ import javax.inject.Inject
             .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
     }
     fun stopRadar() { radar.stop(); getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java)) }
+    /** Withdraw in-app consent first so every reader is gated, then stop the radar and any capture session. */
+    fun revokeScreenReadingConsent() = action(false) {
+        prefs.setScreenReadingConsent(false)
+        val context = getApplication<Application>()
+        radar.stop("Consentimiento retirado: Conviene no lee la pantalla. También puedes desactivar la accesibilidad en Ajustes de Android.")
+        context.stopService(Intent(context, CaptureService::class.java))
+        context.stopService(Intent(context, RadarService::class.java))
+    }
 }
