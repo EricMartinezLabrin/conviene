@@ -10,6 +10,8 @@ Los paneles conservan la misma ventana al actualizarse y toleran pequeñas varia
 
 ## Estado y límites
 
+Contrato para desarrollar el frontend administrador: [API administrativa, estadísticas y activaciones manuales](docs/CONTRATO_ADMIN.md). Distingue las tres rutas existentes de la API propuesta; las rutas administrativas y su integración con Android están pendientes de implementación.
+
 - Mercado configurado: México (Uber, DiDi, inDrive) y Chile (Uber, inDrive).
 - Los adaptadores son conservadores y **experimentales**. DiDi México y UberX México tienen regresiones basadas en capturas aportadas, pero aún falta confirmar la lectura en vivo con el APK actualizado y obtener sus nodos de accesibilidad. Para las demás combinaciones faltan muestras reales. Datos no identificados se muestran como incompletos; no se inventan distancias ni ingresos.
 - UberX México: lectura específica del Radar de solicitud de viaje y las tarjetas normales con **Me interesa** o **Aceptar**. Se usa la tarifa total; el importe informativo `$/km est.` no es otro ingreso. Los dos tramos en pantalla se interpretan como recogida y trayecto, en ese orden. La implementación y los servicios de DiDi se conservan sin cambios.
