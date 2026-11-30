@@ -1,0 +1,160 @@
+# Validación y evidencia pendiente
+
+## Comprobación realizada el 29 de noviembre de 2026
+
+- Motor: 10 pruebas JVM aprobadas.
+- Servidor: 4 pruebas aprobadas con Google simulado, sin base PostgreSQL persistente.
+- Android 16, emulador aislado: 3 pruebas aprobadas (navegación, Room y overlay nativo de simulación con expansión/cierre sin compra).
+- APK de depuración y distribución ejecutable del servidor generados; Android Lint sin errores.
+- Inicio revisado visualmente en el emulador. No se han probado ofertas reales, compras reales ni un despliegue de producción.
+
+Las credenciales y productos externos no están configurados en esta entrega. La URL de facturación del APK queda vacía por defecto. Para pruebas locales, el APK debug ofrece **Premium → Premium de desarrollo**, válido durante 24 horas, sin compra ni servidor. Release ignora ese permiso y exige una suscripción verificada.
+
+## Pruebas automatizadas
+
+### UberX México: Radar y solicitud normal — 30 de noviembre de 2026
+
+Las tres capturas aportadas tienen encabezado UberX, tarifa total, un precio informativo por km, dos tramos y el botón “Me interesa”. El adaptador genérico anterior no reconocía ese botón y trataba ambos importes como tarifas alternativas. La nueva rama se ejecuta **solo para Uber / México / UberX**; el parser genérico, las funciones de DiDi y los servicios compartidos se compararon con sus versiones anteriores y permanecen iguales.
+
+| Tarifa | Recogida | Trayecto | Total | Pago/km | Pago/hora |
+| --- | --- | --- | --- | --- | --- |
+| $53.73 | 5.4 km / 15 min | 4.3 km / 12 min | 9.7 km / 27 min | $5.54 | $119.40 |
+| $58.70 | 5.7 km / 14 min | 4.8 km / 14 min | 10.5 km / 28 min | $5.59 | $125.79 |
+| $45.50 | 1.6 km / 6 min | 3.4 km / 10 min | 5.0 km / 16 min | $9.10 | $170.63 |
+
+Se verifica la separación de tarifa y ratio incluso en una misma línea, fragmentos accesibles con coordenadas, metros y horas, tarjetas independientes, padres accesibles agrupados, importes ambiguos, pantallas sin acción, datos incompletos y aislamiento respecto a otras plataformas. “Ya lo he visto” por encima de la tarjeta no descarta una oferta todavía accionable. Una sola fila de tramo no se completa usando el ratio informativo de Uber: produce estado desconocido.
+
+La prueba Android adicional dibuja versiones anónimas de las tres tarjetas con fondo blanco y texto negro, pasa las imágenes por ML Kit y Radar, y comprueba que el overlay real muestra veredicto, tarifa, pesos/km, pesos/hora y totales correctos. No contiene direcciones de las capturas del usuario. Las pruebas sintéticas no sustituyen una comprobación en vivo de la captura de Uber en el teléfono físico.
+
+Verificación: **36 pruebas del motor, 4 de acceso dev y 9 instrumentadas aprobadas**; APK debug y Lint sin errores. Incluye regresiones existentes de DiDi y de estabilidad/arrastre. Registro de Android: `uber-native-tests.log`, `OK (9 tests)`. [Captura de Uber con datos ficticios](images/uber-request-overlay.png), inspeccionada visualmente.
+
+### Estabilidad, movimiento y transparencia — 30 de noviembre de 2026
+
+El controlador conserva las ventanas de cada oferta en lugar de retirarlas y crearlas en cada lectura. Una pequeña variación del OCR no desplaza el panel. El arrastre del cuadro compacto conserva la posición para esa oferta, incluso al actualizar la tarifa; tocarlo abre el detalle, que también se arrastra por su título y conserva su posición entre lecturas iguales.
+
+El fondo usa alfa 217/255 (aproximadamente 85% opaco), mientras texto y borde permanecen opacos. Las capturas respetan el intervalo de **Duración del overlay** (12 s por defecto). Un gesto de arrastre bloquea las capturas hasta soltar el cuadro y reinicia el intervalo. Las lecturas accesibles incompletas no borran una evaluación visual durante esa espera; una indicación explícita de viaje no disponible sí la retira, y los cambios de pantalla siguen invalidando las posiciones. La captura de refresco puede ocultarlo brevemente al terminar el intervalo; no se oculta cada segundo.
+
+La prueba instrumentada de overlays verifica: bloqueo de capturas durante el intervalo, conservación del objeto de ventana con lecturas repetidas, tolerancia al pequeño ruido de coordenadas, ocultación/restauración al refrescar, movimiento con gesto real, conservación de la posición al actualizar tarifa, apertura y arrastre del detalle y acceso al botón Aceptar. Captura revisada: [panel semitransparente](images/didi-multiple-markers.png). La prueba de OCR comprueba también que las lecturas vacías transitorias respetan la espera y que el aviso de oferta vencida la interrumpe. Se permite hasta 60 s de inicialización del modelo local en un emulador limpio; los valores reconocidos siguen comprobándose exactamente.
+
+Verificación final: **29 pruebas del motor + 4 de acceso dev + 8 instrumentadas aprobadas** (`overlay-stability-acceptance.log`: `OK (8 tests)`). Compilación debug y Lint sin errores. Estas pruebas utilizan datos ficticios; queda pendiente comprobar fluidez y contraste con DiDi real en el teléfono físico.
+
+### Pago ofrecido, totales y panel ampliado
+
+Verificación de esta actualización: **29 pruebas del motor + 4 de acceso dev + 8 instrumentadas en Android 16 aprobadas**. Compilación debug y Lint sin errores. Las pruebas instrumentadas utilizan ofertas ficticias; no prueban recepción de ofertas reales ni funcionamiento en el teléfono físico.
+
+- Nuevas ofertas: semáforo sobre tarifa ofrecida antes de costos, usando recogida + trayecto. Comisión y costos siguen calculándose por separado como utilidad neta. Las evaluaciones serializadas conservan si el semáforo se calculó con la regla anterior; no se reescriben registros históricos.
+- Regresiones numéricas de las capturas aportadas, sin información de pasajeros:
+
+| Tarifa | km totales | min totales | Pago/km | Pago/hora |
+| --- | --- | --- | --- | --- |
+| $38.69 | 5.9 | 17 | $6.56 | $136.55 |
+| $164.04 | 22.0 | 40 | $7.46 | $246.06 |
+| $37.89 | 6.0 | 15 | $6.32 | $151.56 |
+| $37.89 | 5.9 | 16 | $6.42 | $142.09 |
+| $54.19 | 7.9 | 21 | $6.86 | $154.83 |
+
+- Segmentación independiente de Express / Tomar viaje y Pon Tu Precio / Aceptar; el componente de $16.00 de Express no se suma a la tarifa principal. Una tarjeta previa recortada no presta sus tramos a la siguiente. Se descartan tarjetas que indican que otro conductor aceptó el viaje.
+- OCR real de ML Kit sobre una imagen sintética con Express y negociación verifica tarifa, ambos tramos, totales y pago por km/hora. Los casos incompletos conservan estado desconocido.
+- Panel de hasta 300 dp, métricas en 22 sp y totales en 18 sp, fondo oscuro y borde de color. La prueba visual verifica paneles separados, importes, totales, anchura y acceso al botón Aceptar. Captura inspeccionada: [paneles de prueba](images/didi-multiple-markers.png).
+- Las capturas nativas y manuales ocultan brevemente los paneles de Conviene para no perder los datos que quedan debajo. La prueba de overlay verifica ocultación y restauración; la fiabilidad de composición y captura con DiDi real sigue pendiente en hardware. Puede observarse un breve parpadeo durante esa captura.
+
+Para validar en el teléfono: actualizar el APK, revisar mínimos por km/hora en Ajustes (ahora comparan pago ofrecido), iniciar radar y comprobar una oferta contra sus dos tramos. Un servicio activo o una prueba sintética aprobada no sustituye esa comprobación.
+
+### Captura visual desde accesibilidad
+
+Tras inspeccionar la versión instalada de Ruta Rentable y verificar su llamada a la API pública de Android, Conviene incorpora `AccessibilityService.takeScreenshot` en Android 11 o superior, con la capacidad de capturas declarada y consentimiento de accesibilidad. Se mantiene MediaProjection como alternativa. El lector considera ventanas enfocadas de sistema además de ventanas de aplicación, porque DiDi muestra ofertas en ventanas emergentes.
+
+Ambos orígenes usan `ScreenOcr`: reconocimiento local de ML Kit, exclusión de nuestros overlays y descarte de imágenes si cambia la pantalla antes de terminar. Inicio muestra el estado de lectura y el número de líneas reconocidas, sin registrar el texto de pasajeros en logs.
+
+Verificación final: **24 pruebas del motor + 4 de acceso dev + 7 instrumentadas en Android 16 aprobadas**. Las dos nuevas pruebas comprueban que Android reconoce la capacidad del servicio instalado y que ML Kit lee una imagen anónima con dos tarjetas, pasando por OCR, parser y evaluación. La prueba de arranque espera ahora a que el botón esté habilitado en la interfaz después de guardar la configuración. Compilación debug y Lint correctos.
+
+No se ha confirmado aún una captura nativa de una nueva oferta en el teléfono físico con este APK. Después de actualizar hay que desactivar y reactivar **Conviene: lectura de ofertas** para cargar la nueva capacidad, comprobar **Captura por accesibilidad habilitada** y arrancar el radar. El indicador de servicio creado por sí solo no prueba que se estén leyendo imágenes: debe comprobarse el campo **Lectura** y una evaluación real.
+
+### DiDi México: capturas de ofertas aportadas por el usuario
+
+Se añadieron también las vistas **Pon Tu Precio** y **Centro de viajes**:
+
+- Se evalúa el importe asociado a `Aceptar $…`, aunque el encabezado muestre otro importe. Los botones de contraoferta no se toman como tarifa.
+- En el Centro de viajes se segmenta por tarjeta y se evalúa cada oferta por separado. Si el botón de una tarjeta inferior queda fuera de pantalla, solo se usa la tarifa principal visible de esa misma tarjeta, antes de sus tramos. Si Aceptar es visible pero su importe no puede leerse, no se sustituye por una contraoferta.
+- Se conservan las coordenadas reales de accesibilidad/OCR para colocar un marcador por tarjeta, con su tarifa y resultado. Sin coordenadas fiables no se inventa una posición para una lista.
+- Los marcadores se retiran al cambiar o desplazar la pantalla; los resultados OCR de una pantalla anterior se descartan. Las coordenadas son temporales, no forman parte de los registros financieros.
+- Los clics de aceptación se relacionan con una sola tarjeta mediante posición y tarifa. No se registra como pendiente la última oferta arbitrariamente.
+- El control de Inicio ahora usa un botón circular **▶ Iniciar radar / ■ Detener radar**, con etiquetas de accesibilidad.
+
+Las transcripciones nuevas verifican la oferta de $76.90 con alternativas $82.90/$85.90/$88.90, y las dos tarjetas de $72.55 y $76.90 del Centro de viajes. No se guardan direcciones de pasajeros en las pruebas. La prueba visual de Android usa una reproducción anónima de tarjetas, no acciones en la cuenta real del conductor.
+
+Resultado de esta revisión: **24 pruebas del motor + 4 del acceso dev + 5 instrumentadas en Android 16 aprobadas**, compilación debug y Lint sin errores. Las pruebas cubren selección de tarifa, separación de tarjetas, coordenadas, conservación de identidades al reordenar, aceptación de la tarjeta correcta, botón Play/Stop y retirada de marcadores. La última prueba visual se verificó también por separado tras corregir su pantalla de reproducción. Sigue pendiente repetir la lectura de una solicitud real en DiDi después de actualizar el APK y autorizar OCR.
+
+![Marcadores independientes en una reproducción de prueba](images/didi-multiple-markers.png)
+
+La imagen utiliza costos fijos de pruebas; sus veredictos no representan necesariamente la configuración del conductor.
+
+Se agregaron 7 pruebas de regresión con transcripciones numéricas y etiquetas de dos capturas reales, sin guardar direcciones de pasajeros:
+
+- Tarifa $51.50; desglose $10.30 de tarifa Más Rápido; recogida 1.7 km/7 min y trayecto 4.4 km/13 min. Total 6.1 km/20 min.
+- Tarifa $36.02; desglose $13.52 de tarifa base dinámica; recogida 3.6 km/12 min y trayecto 3 km/9 min. Total 6.6 km/21 min.
+
+En este formato reconocido de DiDi México, el importe secundario es un desglose de la tarifa principal, no un ingreso adicional. La asignación por orden de los dos tramos solo se utiliza para esta tarjeta identificada. Otras plataformas conservan sus reglas. Con un solo tramo no se inventa el otro; con importes adicionales ambiguos no se elige el mayor.
+
+Se prueban además campos OCR separados, texto agrupado, metros/horas, ofertas incompletas y pantallas sin Aceptar. Las actualizaciones continuas del mapa ya no reinician el temporizador de lectura en cada evento. Inicio indica si se leyó por accesibilidad, por OCR o no se encontró una oferta legible, sin almacenar texto de pantalla.
+
+No se ha repetido una solicitud en vivo después de esta corrección ni se dispone del árbol de accesibilidad de estas capturas. Para usar OCR hay que autorizar explícitamente una sesión desde Inicio; que el radar esté activo no significa que la captura esté autorizada.
+
+### Regresión: radar y notificación
+
+La activación se confirma ahora dentro del servicio, después de validar configuración, acceso y permisos. La notificación sigue el estado del radar y se retira al detenerse. El cierre conserva el motivo de parada; una simulación no apaga un detector que ya estaba activo.
+
+Verificado en emulador aislado Android 16: **4 pruebas instrumentadas aprobadas**, incluida activación → simulación manteniendo el radar → parada por accesibilidad → retirada de notificación y servicio → conservación del motivo → nuevo inicio. También pasaron las 4 pruebas JVM del acceso dev, la compilación debug y Android Lint. Esta comprobación no equivale a una prueba en BlueStacks ni con ofertas reales.
+
+```powershell
+.\gradlew.bat :core:test :server:test :app:assembleDebug :app:lintDebug
+```
+
+Con un emulador o teléfono de pruebas conectado:
+
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+La prueba de overlay concede ese permiso mediante las herramientas del emulador y guarda una configuración sintética. Ejecútala en un dispositivo de pruebas, no en un teléfono con datos de trabajo.
+
+Core verifica cálculo, mínimos AND, comisión, energía eléctrica, recogida larga, valores ausentes, configuración inválida, semáforo, separación de caja y utilidad, sesiones de ofertas, formatos MXN/CLP y expiración local. Las muestras son **sintéticas**, no capturas comprobadas de las plataformas.
+
+Servidor verifica estados de Google (incluido cancelado aún vigente), expiración, producto incorrecto, autenticación de notificaciones, límite de solicitudes y contrato de compra con Google simulado. Las pruebas no necesitan credenciales ni ejecutan migraciones PostgreSQL.
+
+## Recorrido manual de Android
+
+Prueba al menos Android 8, 14 y 16; agrega un teléfono Xiaomi/HyperOS o equivalente antes de declarar estabilidad de jornadas largas.
+
+1. Instala el APK, abre Ajustes y verifica errores para rendimiento cero, costos negativos, verdes inferiores a amarillos y comisión fuera de 0–100%.
+2. Configura MXN, luego CLP. Verifica unidades y que DiDi no se ofrece para Chile. Los reportes deben filtrar la moneda del país activo.
+3. Niega overlay: simular debe explicar el permiso faltante. Concédelo, simula y comprueba arrastre, detalle, cierre, posición restaurada y autoocultamiento.
+4. Comprueba que simular no crea ofertas financieras, viajes o gastos.
+5. Inicia sin suscripción: el radar debe permanecer detenido y explicar el acceso requerido.
+6. Con licencia tester, activa prueba y luego radar. Revoca accesibilidad y overlay por separado; la detección debe detenerse, sin ventanas abandonadas.
+7. Inicia OCR, acepta el diálogo del sistema y detén desde la notificación. Otra sesión debe pedir autorización nueva. No debe reiniciarse tras reiniciar el teléfono.
+8. Gira el teléfono y vuelve a iniciar captura si la sesión dejó de ser válida. Prueba teclado, pantalla bloqueada, cambiar de app y cerrar el proceso. Solo se analizan paquetes habilitados.
+9. Registra un viaje completado con ingreso 100 y costos estimados 30, y un gasto de combustible 20: utilidad estimada 70; caja 80. No 50.
+10. Cambia costos y verifica que el viaje anterior conserva su instantánea. Edita ingreso y estado, elimina con confirmación y consulta rangos personalizados, incluido un turno que cruza medianoche.
+11. Guarda estacionamiento con ubicación aproximada y precisa; niega permiso y apaga ubicación. Verifica mensajes y que el mapa externo abra el punto guardado.
+12. Sin red, conserva acceso solo dentro de 24 h y vigencia confirmada. Después, consulta sigue disponible y nuevos registros/análisis quedan bloqueados. Comprueba compra pendiente, cancelación, restauración y expiración usando herramientas de prueba de Google Play.
+
+## Muestras necesarias para compatibilidad real
+
+| País | Plataforma | Estado inicial |
+|---|---|---|
+| México | Uber | Pendiente de muestras y dispositivo |
+| México | DiDi | Dos capturas y regresión del parser; pendiente confirmar lectura en vivo y nodos reales |
+| México | inDrive | Pendiente de muestras y dispositivo |
+| Chile | Uber | Pendiente de muestras y dispositivo |
+| Chile | inDrive | Pendiente de muestras y dispositivo |
+
+Para cada combinación registra versión de la plataforma, versión Android, país e idioma. Aporta capturas anonimizadas y, si es posible, nodos de accesibilidad con texto, descripción, viewId y posiciones. No incluyas datos de pasajeros.
+
+Cubre dos segmentos, datos de recogida ausentes, metros, horas, importes con separadores, bonos, varios importes, oferta cambiada, oferta idéntica nueva, rechazo/expiración y pantallas de saldo/chat que no sean ofertas. Debe quedar claro cuál es la tarifa, qué distancia es recogida y qué tiempo corresponde al trayecto.
+
+Los adaptadores solo atribuyen segmentos cuando las etiquetas permiten hacerlo; un formato no reconocido no debe producir una recomendación falsa. Tras obtener muestras se ajustan las reglas del adaptador responsable y se agregan fixtures anonimizados de regresión. No se valida una plataforma solo porque el paquete esté incluido.
+
+## Criterio de cierre externo
+
+Solo marcar una combinación compatible tras: fixtures reales que pasan, ofertas repetidas y pantallas negativas sin falsos positivos, overlay que no bloquea botones de la plataforma y prueba en un teléfono con la versión indicada. Documenta por separado resultados de compilación, simulación, Google Play y dispositivo real.

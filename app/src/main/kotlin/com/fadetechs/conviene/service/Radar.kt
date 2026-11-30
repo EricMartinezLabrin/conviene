@@ -1,0 +1,210 @@
+package com.fadetechs.conviene.service
+
+import android.app.*
+import android.content.*
+import android.os.*
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import com.fadetechs.conviene.MainActivity
+import com.fadetechs.conviene.R
+import com.fadetechs.conviene.core.*
+import com.fadetechs.conviene.data.*
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton class Radar @Inject constructor(private val prefs: Preferences, private val ledger: LedgerRepository) {
+    val active = MutableStateFlow(false)
+    val evaluations = MutableStateFlow<List<ScreenEvaluation>>(emptyList())
+    val message = MutableStateFlow("Detector detenido")
+    val foregroundPackage = MutableStateFlow<String?>(null)
+    val capturing = MutableStateFlow(false)
+    val nativeCaptureAvailable = MutableStateFlow(false)
+    val ocrStatus = MutableStateFlow("OCR sin iniciar")
+    val overlayBounds = MutableStateFlow<List<ScreenBounds>>(emptyList())
+    var overlayStableUntil = 0L
+        internal set
+    private val tracker = ScreenOfferTracker()
+    private val dismissed = mutableMapOf<String, String>()
+    var screenRevision = 0L
+        private set
+    private val parser = OfferParser()
+    private val processing = Mutex()
+    private var lastValidAt = 0L
+    private var lastCompleteAccessibilityAt = 0L
+    private var lastOcrAt = 0L
+    suspend fun process(platform: Platform, nodes: List<ScreenText>, fromOcr: Boolean = false, revision: Long = screenRevision) = processing.withLock {
+        if (!active.value || revision != screenRevision) return@withLock
+        val config = prefs.config.first()
+        if (platform !in config.enabled) { message.value = "${platform.label}: plataforma deshabilitada en Ajustes"; return@withLock }
+        if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
+        val detected = parser.parseOffers(platform, config.country, nodes)
+        val now = SystemClock.elapsedRealtime()
+        if(fromOcr && now - lastCompleteAccessibilityAt < 2000 && detected.isNotEmpty() && detected.all { item -> evaluations.value.any { it.evaluation.offer.signature == item.offer.signature && it.cardBounds == item.cardBounds } }) return@withLock
+        val unavailableVisible = parser.hasUnavailableOffer(nodes)
+        if(!fromOcr && !unavailableVisible && (now - lastOcrAt < 1500 || now < overlayStableUntil) &&
+            (detected.size < evaluations.value.size || detected.any { it.offer.totalKm == null || it.offer.totalMinutes == null })) return@withLock
+        if (detected.isEmpty()) {
+            message.value = if(fromOcr) "${platform.label}: OCR activo, sin oferta reconocible en esta captura"
+                else "${platform.label}: ${if(nodes.isEmpty()) "sin texto accesible" else "sin oferta reconocible"}. ${if(nativeCaptureAvailable.value) "Lectura visual automática disponible" else if(capturing.value) "OCR autorizado como alternativa" else "Autoriza una sesión OCR en Inicio si hay una oferta visible"}"
+            if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
+            if (now - lastValidAt > 1800) { tracker.clear(); evaluations.value = emptyList() }
+            return@withLock
+        }
+        val tracked = tracker.update(detected)
+        val results = tracked.map { ScreenEvaluation(Profitability.evaluate(it.offer, config), it.cardBounds) }
+        if(!fromOcr && results.all { it.evaluation.level != Level.UNKNOWN }) lastCompleteAccessibilityAt = now
+        if(fromOcr) lastOcrAt = now
+        lastValidAt = now
+        message.value = "${platform.label}: ${if(fromOcr) "OCR" else "accesibilidad"} · ${results.size} oferta(s) analizada(s)${if(results.any { it.evaluation.level == Level.UNKNOWN }) " · hay datos incompletos" else ""}"
+        val previous = evaluations.value.associate { it.evaluation.offer.id to it.evaluation.offer.signature }
+        dismissed.entries.removeAll { (id, signature) -> tracked.none { it.offer.id == id && it.offer.signature == signature } }
+        withContext(NonCancellable) {
+            results.forEach { result -> if(previous[result.evaluation.offer.id] != result.evaluation.offer.signature) ledger.offer(result.evaluation) }
+            if(active.value && revision == screenRevision) evaluations.value = results.filterNot { dismissed[it.evaluation.offer.id] == it.evaluation.offer.signature }
+        }
+    }
+    suspend fun suggestAcceptance(bounds: ScreenBounds?, text: String) {
+        val rawFare = Regex("\\$\\s*([0-9.,]+)").find(text)?.groupValues?.get(1)
+        val fare = rawFare?.let { parser.parseAmount(it, prefs.config.first().country) }
+        if(rawFare != null && fare == null) return
+        val current = acceptedEvaluation(evaluations.value, bounds, fare) ?: return
+        if (active.value && !current.offer.simulated && System.currentTimeMillis() - current.offer.timestamp < 90_000) ledger.pending(current)
+    }
+    suspend fun simulate() {
+        val config = prefs.config.first(); config.validate()
+        val fare = (config.greenKm + config.maintenancePerKm + config.energyPrice.divide(java.math.BigDecimal.valueOf(config.efficiency), java.math.MathContext.DECIMAL128)) * java.math.BigDecimal.TEN
+        evaluations.value = listOf(ScreenEvaluation(Profitability.evaluate(Offer(platform = config.enabled.first(), country = config.country, fare = fare,
+            pickupKm = 1.0, tripKm = 9.0, pickupMinutes = 2.0, tripMinutes = 18.0, simulated = true), config)))
+    }
+    fun dismiss(id: String) {
+        evaluations.value.firstOrNull { it.evaluation.offer.id == id }?.let { dismissed[id] = it.evaluation.offer.signature }
+        evaluations.value = evaluations.value.filterNot { it.evaluation.offer.id == id }
+    }
+    fun screenChanged() {
+        screenRevision++
+        lastCompleteAccessibilityAt = 0L
+        lastOcrAt = 0L
+        if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
+    }
+    fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); dismissed.clear() }
+    fun stop(reason: String = "Detector detenido") { active.value = false; clear(); message.value = reason; foregroundPackage.value = null }
+}
+
+fun notification(context: Context, channel: String, title: String, stopClass: Class<out Service>, stopAction: String = "STOP"): Notification {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(channel, "Conviene: análisis local", NotificationManager.IMPORTANCE_LOW))
+    val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val stop = PendingIntent.getService(context, channel.hashCode(), Intent(context, stopClass).setAction(stopAction), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    return NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_conviene).setContentTitle(title)
+        .setContentText("Procesamiento local · Toca para abrir Conviene").setContentIntent(open).setOngoing(true)
+        .addAction(0, "Detener", stop).build()
+}
+
+@AndroidEntryPoint class RadarService : Service() {
+    @Inject lateinit var radar: Radar
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var overlay: OverlayController
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var startJob: Job? = null
+    private var observing = false
+    override fun onCreate() {
+        super.onCreate()
+        // Android requires foreground promotion immediately, before async validation completes.
+        startForeground(NOTIFICATION_ID, notification(this, "radar", "Conviene: iniciando", RadarService::class.java))
+    }
+    private fun observeSession() {
+        if(observing) return
+        observing = true
+        scope.launch {
+            combine(radar.active, radar.evaluations) { active, evaluations ->
+                when {
+                    active -> "Conviene: detector activo"
+                    evaluations.any { it.evaluation.offer.simulated } -> "Conviene: simulación"
+                    else -> null
+                }
+            }.distinctUntilChanged().collect { title ->
+                if(title == null) finishSession()
+                else getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
+                    notification(this@RadarService, "radar", title, RadarService::class.java))
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                val entitlement = prefs.entitlement.first()
+                if (radar.active.value && !entitlement.permitsAnalysis(System.currentTimeMillis())) {
+                    radar.stop("Conecta para verificar tu suscripción"); break
+                }
+                if(radar.active.value && !accessibilityEnabled(this@RadarService)) {
+                    radar.stop("Accesibilidad desactivada; vuelve a conceder el permiso"); break
+                }
+                if (!Settings.canDrawOverlays(this@RadarService)) { radar.stop("Falta permiso para mostrar la tarjeta"); break }
+                delay(1000)
+            }
+        }
+        scope.launch { radar.evaluations.collectLatest { values ->
+            if (values.isNotEmpty()) {
+                overlay.show(values)
+                // Spatial badges belong to the currently visible cards, not a fixed-duration popup.
+                if(values.any { it.cardBounds != null }) awaitCancellation()
+                delay(prefs.config.first().overlaySeconds * 1000L)
+                while(!overlay.captureReady) delay(100) // Never remove a popup while the driver is moving it.
+                overlay.hide()
+                if(values.all { it.evaluation.offer.simulated }) {
+                    radar.evaluations.value = emptyList()
+                    if(!radar.active.value) radar.stop("Simulación finalizada; el detector permanece detenido")
+                }
+            } else overlay.hide()
+        } }
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when(intent?.action) {
+            ACTION_START, ACTION_SIMULATE -> {
+                startJob?.cancel()
+                startJob = scope.launch {
+                    try {
+                        prefs.config.first().validate()
+                        require(Settings.canDrawOverlays(this@RadarService)) { "Falta permiso para mostrar la tarjeta" }
+                        if(intent.action == ACTION_START) {
+                            require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa o verifica tu acceso Premium" }
+                            require(accessibilityEnabled(this@RadarService)) { "Accesibilidad desactivada; vuelve a conceder el permiso" }
+                            radar.clear()
+                            radar.message.value = "Detector activo · compatibilidad de plataformas pendiente de pruebas reales"
+                            radar.active.value = true
+                        } else {
+                            if(!radar.active.value) radar.message.value = "Simulación; no se registra en finanzas"
+                            radar.simulate()
+                        }
+                        observeSession()
+                    } catch(e: CancellationException) { throw e }
+                    catch(e: Exception) {
+                        radar.stop(e.message ?: "No se pudo iniciar el detector")
+                        finishSession()
+                    }
+                }
+            }
+            else -> { startJob?.cancel(); radar.stop(); finishSession() }
+        }
+        return START_NOT_STICKY
+    }
+    private fun finishSession() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+    override fun onDestroy() {
+        val reason = if(radar.active.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
+        radar.stop(reason)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        overlay.hide(); stopService(Intent(this, CaptureService::class.java)); scope.cancel(); super.onDestroy()
+    }
+    override fun onBind(intent: Intent?) = null
+    companion object {
+        const val ACTION_START = "com.fadetechs.conviene.START_RADAR"
+        const val ACTION_SIMULATE = "com.fadetechs.conviene.SIMULATE_RADAR"
+        const val NOTIFICATION_ID = 100
+    }
+}

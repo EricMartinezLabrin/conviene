@@ -1,0 +1,65 @@
+package com.fadetechs.conviene.server
+
+import com.fadetechs.conviene.core.Entitlement
+import com.google.auth.oauth2.GoogleCredentials
+import com.google.auth.oauth2.TokenVerifier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.*
+import java.time.Duration
+import java.time.Instant
+
+private val json = Json { ignoreUnknownKeys = true }
+const val PRODUCT = "conviene_premium"
+
+data class VerifiedPurchase(val entitlement: Entitlement, val product: String, val needsAcknowledgement: Boolean)
+
+object SubscriptionPolicy {
+    fun parse(body: String, now: Long): VerifiedPurchase {
+        val root = json.parseToJsonElement(body).jsonObject
+        val state = root["subscriptionState"]?.jsonPrimitive?.content ?: "UNKNOWN"
+        val matching = root["lineItems"]?.jsonArray.orEmpty().map { it.jsonObject }.filter { it["productId"]?.jsonPrimitive?.content == PRODUCT }
+        require(matching.isNotEmpty()) { "Unexpected subscription product" }
+        val expiry = matching.mapNotNull { it["expiryTime"]?.jsonPrimitive?.content?.let { time -> runCatching { Instant.parse(time).toEpochMilli() }.getOrNull() } }.maxOrNull() ?: 0L
+        val active = state in setOf("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED") && expiry > now
+        return VerifiedPurchase(Entitlement(active, expiry, now, state), PRODUCT,
+            active && root["acknowledgementState"]?.jsonPrimitive?.content == "ACKNOWLEDGEMENT_STATE_PENDING")
+    }
+}
+
+class GooglePlay(private val packageName: String) {
+    private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()
+    private val credentials = GoogleCredentials.getApplicationDefault().createScoped("https://www.googleapis.com/auth/androidpublisher")
+    private fun path(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
+    private fun request(url: String): HttpRequest.Builder {
+        synchronized(credentials) { credentials.refreshIfExpired() }
+        return HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20))
+            .header("Authorization", "Bearer ${credentials.accessToken.tokenValue}")
+            .header("Content-Type", "application/json")
+    }
+    suspend fun verify(token: String): VerifiedPurchase = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
+        val base = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${path(packageName)}"
+        val response = client.send(request("$base/purchases/subscriptionsv2/tokens/${path(token)}").GET().build(), HttpResponse.BodyHandlers.ofString())
+        check(response.statusCode() == 200) { "Google Play verification unavailable or rejected" }
+        val value = SubscriptionPolicy.parse(response.body(), startedAt)
+        if (value.needsAcknowledgement) {
+            val ack = client.send(request("$base/purchases/subscriptions/$PRODUCT/tokens/${path(token)}:acknowledge")
+                .POST(HttpRequest.BodyPublishers.ofString("{}" )).build(), HttpResponse.BodyHandlers.discarding())
+            check(ack.statusCode() in 200..299) { "Google Play acknowledgement unavailable" }
+        }
+        value
+    }
+}
+
+class PubSubAuth(audience: String, private val serviceAccount: String) {
+    private val verifier = TokenVerifier.newBuilder().setAudience(audience).setIssuer("https://accounts.google.com").build()
+    fun accepts(header: String?): Boolean = runCatching {
+        require(header?.startsWith("Bearer ") == true)
+        val payload = verifier.verify(header!!.removePrefix("Bearer ")).payload
+        payload["email"] == serviceAccount && payload["email_verified"].toString() == "true"
+    }.getOrDefault(false)
+}

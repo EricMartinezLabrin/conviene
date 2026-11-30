@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Conviene</string>
+    <string name="accessibility_description">Con el radar activo, lee texto y puede tomar capturas de pantalla cuando una plataforma habilitada está en primer plano para calcular la rentabilidad de sus ofertas. Las imágenes se procesan en el teléfono, no se guardan ni se envían a servidores. No acepta ni rechaza viajes. Puedes detener el radar o desactivar este permiso en cualquier momento.</string>
+</resources>

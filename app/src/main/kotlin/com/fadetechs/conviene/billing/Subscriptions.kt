@@ -1,0 +1,111 @@
+package com.fadetechs.conviene.billing
+
+import android.app.Activity
+import android.content.Context
+import com.android.billingclient.api.*
+import com.fadetechs.conviene.BuildConfig
+import com.fadetechs.conviene.core.*
+import com.fadetechs.conviene.data.*
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import java.net.HttpURLConnection
+import java.net.URI
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+data class Plan(val product: ProductDetails, val offer: ProductDetails.SubscriptionOfferDetails) {
+    val title get() = if (offer.basePlanId == "annual") "Anual" else "Mensual"
+    val price get() = offer.pricingPhases.pricingPhaseList.joinToString(" → ") { "${it.formattedPrice} / ${it.billingPeriod}" }
+    val hasTrial get() = offer.pricingPhases.pricingPhaseList.firstOrNull()?.let { it.priceAmountMicros == 0L && it.billingPeriod == "P7D" } == true
+}
+@Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val plans = MutableStateFlow<List<Plan>>(emptyList())
+    val message = MutableStateFlow("")
+    val busy = MutableStateFlow(false)
+    private val mutex = Mutex()
+    private val client = BillingClient.newBuilder(context).setListener(this)
+        .enableAutoServiceReconnection()
+        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build()
+    fun connect() {
+        if (client.isReady) { scope.launch { refresh() }; return }
+        client.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(result: BillingResult) {
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) scope.launch { refresh() }
+                else message.value = "Google Play no está disponible: ${result.debugMessage}"
+            }
+            override fun onBillingServiceDisconnected() { message.value = "Conexión con Google Play interrumpida; vuelve a intentar" }
+        })
+    }
+    private suspend fun purchases(): List<Purchase> = suspendCancellableCoroutine { continuation ->
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()) { result, purchases ->
+            if (continuation.isActive) {
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) continuation.resume(purchases)
+                else continuation.resumeWithException(IllegalStateException("No se pudieron consultar las compras"))
+            }
+        }
+    }
+    suspend fun refresh() = mutex.withLock {
+        if (!client.isReady) { connect(); return@withLock }
+        busy.value = true
+        try {
+            val product = QueryProductDetailsParams.Product.newBuilder().setProductId("conviene_premium").setProductType(BillingClient.ProductType.SUBS).build()
+            suspendCancellableCoroutine<Unit> { continuation ->
+                client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()) { result, products ->
+                    if (result.responseCode == BillingClient.BillingResponseCode.OK) plans.value = products.productDetailsList.flatMap { p ->
+                        p.subscriptionOfferDetails.orEmpty().filter { it.basePlanId in setOf("monthly", "annual") }.groupBy { it.basePlanId }.map { (_, offers) ->
+                            Plan(p, offers.firstOrNull { it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L } ?: offers.first())
+                        }
+                    }
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+            }
+            val owned = purchases().filter { "conviene_premium" in it.products }
+            val purchased = owned.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            if (purchased.isEmpty()) {
+                prefs.saveEntitlement(Entitlement(status = if (owned.any { it.purchaseState == Purchase.PurchaseState.PENDING }) "PENDING" else "INACTIVE"))
+                message.value = if (owned.isEmpty()) "No hay una suscripción activa en esta cuenta de Google Play" else "Compra pendiente; aún no concede acceso"
+            } else {
+                val values = purchased.map { verify(it.purchaseToken) }
+                val best = values.filter { it.active }.maxByOrNull { it.expiresAt } ?: values.maxBy { it.expiresAt }
+                prefs.saveEntitlement(best)
+                message.value = if (best.active) "Suscripción verificada" else "Suscripción sin acceso activo"
+            }
+        } catch (e: Exception) { message.value = e.message ?: "No se pudo verificar; se conserva el último acceso vigente" }
+        finally { busy.value = false }
+    }
+    private suspend fun verify(token: String): Entitlement = withContext(Dispatchers.IO) {
+        require(BuildConfig.BILLING_API_URL.startsWith("https://")) { "Falta configurar la URL HTTPS del servidor de suscripciones" }
+        val base = URI(BuildConfig.BILLING_API_URL)
+        require(base.userInfo == null && base.host != null)
+        val connection = URI(BuildConfig.BILLING_API_URL.trimEnd('/') + "/v1/purchases/verify").toURL().openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = false; connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(codec.encodeToString(PurchaseRequest(token, "conviene_premium")).toByteArray()) }
+            check(connection.responseCode == 200) { "El servidor no pudo verificar la suscripción (${connection.responseCode})" }
+            val result = codec.decodeFromString<Entitlement>(connection.inputStream.bufferedReader().use { it.readText() })
+            // Use the verified server expiry; local verification timestamp starts the bounded offline window.
+            result.copy(verifiedAt = System.currentTimeMillis())
+        } finally { connection.disconnect() }
+    }
+    fun buy(activity: Activity, plan: Plan) {
+        val details = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(plan.product).setOfferToken(plan.offer.offerToken).build()
+        val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(details)).build())
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) message.value = "No se pudo abrir la compra: ${result.debugMessage}"
+    }
+    override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
+        when (result.responseCode) {
+            BillingClient.BillingResponseCode.OK -> scope.launch { refresh() }
+            BillingClient.BillingResponseCode.USER_CANCELED -> message.value = "Compra cancelada"
+            else -> message.value = "No se completó la compra: ${result.debugMessage}"
+        }
+    }
+}

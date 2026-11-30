@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+.env
+.bootstrap/
+*.jks
+*.keystore
+service-account*.json
+*.log
+.emulator/

@@ -1,0 +1,11 @@
+.gradle
+.kotlin
+**/build
+.bootstrap
+.git
+.idea
+local.properties
+.env
+**/*service-account*.json
+*.log
+.emulator
