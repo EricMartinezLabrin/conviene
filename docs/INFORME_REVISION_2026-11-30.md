@@ -111,6 +111,8 @@ Opciones en estudio, **sin decisión tomada**:
 - **B.** A más un prototipo de radar por captura consentida, con avisos fuera de la app en lugar de panel.
 
 Combinación de macOS y Xcode por opción: [PUBLICACION_TIENDAS.md](PUBLICACION_TIENDAS.md#iphone--decisión-de-alcance-pendiente).
+Resumen: Xcode 26 (Sequoia 15.6+) sirve para subir hasta abril de 2027; desde entonces Apple exige el SDK iOS 27
+(Xcode 27, macOS Tahoe 26.6+), que también es el necesario para ScreenCaptureKit.
 No se descarta ninguna función solo por falta de un ejemplo oficial; se descartan las que carecen de API pública.
 
 ## 7. Datos y decisiones que faltan
@@ -120,3 +122,5 @@ No se descarta ninguna función solo por falta de un ejemplo oficial; se descart
 3. Dominio HTTPS y despliegue del servidor (PostgreSQL, credenciales de Play fuera del repositorio y Pub/Sub).
 4. Precios para México y Chile, prueba de 7 días y clave de subida.
 5. iPhone: opción A o B, Premium en iOS desde la primera versión o no, titular de Apple Developer y cuándo actualizar macOS en la Mac de compilación.
+
+Inventario de configuración externa y pasos de preparación: [PREPARACION_EXTERNA.md](PREPARACION_EXTERNA.md).

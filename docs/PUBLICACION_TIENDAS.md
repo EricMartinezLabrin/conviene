@@ -106,7 +106,20 @@ existe API pública que la permita.
 Decisiones necesarias del titular: opción A o B; Premium en iOS desde la primera versión o versión gratuita inicial;
 titular de Apple Developer Program (99 USD/año).
 
-Bloqueo técnico en esta Mac: tiene macOS 15.3.1 y solo Command Line Tools. Xcode 26 (obligatorio para subir desde
-28-04-2026) requiere macOS 15.6 o posterior; Xcode 27 (SDK iOS 27) requiere macOS Tahoe 26.6
-([requisitos](https://developer.apple.com/xcode/system-requirements/), [subidas](https://developer.apple.com/news/upcoming-requirements/)).
-Actualizar macOS e instalar Xcode es una decisión del propietario del equipo.
+### macOS y Xcode por alternativa (verificado 30-11-2026)
+
+La Mac de revisión tiene macOS Sequoia 15.3.1 y solo Command Line Tools; ningún Xcode 26 funciona en ella.
+Requisitos de Apple: subidas con SDK iOS 26 desde 28-04-2026 y, ya anunciado, **SDK iOS 27 desde abril de 2027**
+([upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), [anuncio](https://developer.apple.com/news/?id=k1mtkt1k),
+[Xcode](https://developer.apple.com/xcode/system-requirements/)).
+
+| Alternativa | Xcode | macOS mínimo | Notas |
+| --- | --- | --- | --- |
+| Prototipo local de A, sin subir | 16.4 (SDK iOS 18.5) | Sequoia 15.3 (sirve la actual) | Simulador y dispositivo; no se acepta para subir |
+| A, publicada antes de abril de 2027 | 26.0–26.3 (SDK iOS 26.2) | Sequoia 15.6 (actualización menor; última 15.8.3) | Destino iOS 15+; sin ScreenCaptureKit |
+| B con ReplayKit | 26.0–26.3 | Sequoia 15.6 | API marcada obsoleta en iOS 27; comportamiento en iOS 27 sin confirmar |
+| B con ScreenCaptureKit (iOS 27+) | 27.x | Tahoe 26.6 (actualización mayor; última 26.7.3) | Requiere iPhone con iOS 27 |
+| Cualquier subida desde abril de 2027 | 27.x | Tahoe 26.6 | Aplica a A y a B |
+
+Actualizar macOS afecta a los demás servicios de la Mac de compilación (reinicio y, en una actualización mayor,
+revalidación de herramientas). Esa evaluación se entrega aparte. No se actualiza el sistema sin decisión del propietario.

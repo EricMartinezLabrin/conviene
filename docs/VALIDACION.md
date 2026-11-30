@@ -22,6 +22,8 @@ Todas usan datos sintéticos: **no validan ofertas reales ni compatibilidad con 
 Páginas de 16 KB: las `.so` de 64 bits incluidas (ML Kit OCR 17.0.0 común, androidx graphics-path, DataStore) tienen
 segmentos `LOAD` alineados a `0x4000`; el APK debug pasa `zipalign -c -P 16`. El AAB release declara `PAGE_ALIGNMENT_16K`; los cuatro APK por ABI generados con bundletool 1.18.0 pasan `zipalign -c -P 16` y sus `.so` de 64 bits mantienen `0x4000`. Falta la comprobación en Play Console con el AAB firmado.
 
+Servidor: `docker build -f server/Dockerfile .` correcto (imagen local arm64 de 493 MB, usuario no root uid 10001). Sin variables de entorno se detiene con «Missing environment variable: JDBC_URL». No se ejecutó con base de datos ni credenciales de Google; el despliegue real debe construir para la arquitectura del servidor.
+
 Compras: **no probadas**. No existe app en Play Console, productos, servidor desplegado ni URL de privacidad.
 Acceso dev: además de `AccessPolicyTest`, se activó Premium de desarrollo en el APK debug y se instaló encima el APK release (firmado solo para prueba local con la clave debug estándar, conservando datos). Release no mostró el panel de desarrollo y el estado quedó «Pendiente de verificar»; Inicio pidió activar la prueba. Release sin `-PbillingApiUrl` o `-PprivacyPolicyUrl` HTTPS falla en `checkReleaseConfiguration`; el binario de inspección se generó con `-PskipReleaseChecks=true` y no es subible.
 
