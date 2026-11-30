@@ -1,0 +1,92 @@
+# Conviene
+
+Aplicación Android nativa en Kotlin para evaluar ofertas de movilidad, registrar viajes y gastos y consultar dos perspectivas financieras: utilidad estimada y resultado de caja. Marca propia, sin afiliación a Uber, DiDi, inDrive ni Ruta Rentable.
+
+El semáforo de nuevas ofertas compara el **pago ofrecido antes de costos** con los mínimos por km y por hora. Ambos cálculos incluyen recogida y trayecto: tarifa / km totales y tarifa × 60 / minutos totales. La utilidad neta se muestra aparte y conserva comisiones, energía y mantenimiento. Los semáforos históricos no se recalculan; los anteriores sobre utilidad se identifican en el historial.
+
+El panel ampliado muestra veredicto, tarifa, pesos/km, pesos/hora, km y minutos totales. Cada oferta visible tiene su propio panel. Durante la captura se ocultan brevemente los paneles para leer los datos que cubren. DiDi México reconoce también las tarjetas Express con “Tomar viaje” y descarta tarjetas que indican que otro conductor aceptó. La compatibilidad con nuevas versiones de DiDi requiere validación real.
+
+Los paneles conservan la misma ventana al actualizarse y toleran pequeñas variaciones de coordenadas del OCR. Se pueden arrastrar desde cualquier parte del cuadro compacto, o desde el título del detalle; una actualización de la misma oferta conserva la posición elegida. El fondo tiene un 15% de transparencia, con texto y bordes opacos. Para evitar el parpadeo continuo, las capturas que necesitan ocultar el panel esperan la **Duración del overlay** configurada (12 segundos por defecto, de 3 a 60). Moverlo reinicia esa espera. Esto espacia la actualización visual; los cambios de pantalla y los avisos accesibles de oferta no disponible siguen retirando la evaluación. Al refrescar puede verse una ocultación breve, pero no se repite cada segundo.
+
+## Estado y límites
+
+- Mercado configurado: México (Uber, DiDi, inDrive) y Chile (Uber, inDrive).
+- Los adaptadores son conservadores y **experimentales**. DiDi México y UberX México tienen regresiones basadas en capturas aportadas, pero aún falta confirmar la lectura en vivo con el APK actualizado y obtener sus nodos de accesibilidad. Para las demás combinaciones faltan muestras reales. Datos no identificados se muestran como incompletos; no se inventan distancias ni ingresos.
+- UberX México: lectura específica del Radar de solicitud de viaje y las tarjetas normales con **Me interesa** o **Aceptar**. Se usa la tarifa total; el importe informativo `$/km est.` no es otro ingreso. Los dos tramos en pantalla se interpretan como recogida y trayecto, en ese orden. La implementación y los servicios de DiDi se conservan sin cambios.
+- La simulación permite probar el overlay sin suscripción y no guarda movimientos financieros.
+- Los análisis reales y nuevos registros requieren acceso verificado. En APK **debug**, **Premium → Premium de desarrollo** permite activar acceso local durante 24 horas para probar sin servidor ni Google Play. Se puede desactivar y renovar; release ignora ese permiso aunque quede almacenado.
+- El servidor no está desplegado y los productos de Google Play deben configurarse. Sin ello no hay prueba ni compras reales.
+- Las pantallas capturadas se procesan en memoria. No se almacenan imágenes, texto de pantalla, tokens de compra ni ubicaciones en logs.
+
+## Compilar en Windows
+
+Instala Android Studio, SDK Android 36, Build Tools y JDK 17. Android Studio también puede usar su JBR 21 para ejecutar Gradle; los módulos JVM necesitan un JDK 17 instalado y detectable por Gradle.
+
+1. Abre esta carpeta en Android Studio y permite la sincronización.
+2. En `local.properties`, configura tu SDK; por ejemplo:
+
+   ```properties
+   sdk.dir=C\:/Users/USER/AppData/Local/Android/Sdk
+   ```
+
+3. Desde PowerShell, con `JAVA_HOME` apuntando al JDK correspondiente:
+
+   ```powershell
+   .\gradlew.bat :core:test :server:test :app:assembleDebug
+   ```
+
+4. APK: `app/build/outputs/apk/debug/app-debug.apk`.
+5. Para conectar un servidor real:
+
+   ```powershell
+   .\gradlew.bat :app:assembleDebug -PbillingApiUrl=https://tu-api.example.com
+   ```
+
+La URL vacía por defecto mantiene la app cerrada a compras no verificadas. Nunca pongas credenciales de Google en Gradle, el APK o el repositorio. No hay firma de publicación incluida.
+
+## Uso inicial
+
+1. En **Ajustes**, elige país, vehículo y energía; introduce precio, rendimiento, mantenimiento, meta y umbrales. Los valores económicos no tienen predeterminados inventados.
+2. Configura comisión por plataforma; deja 0 si el importe mostrado ya es lo que recibe el conductor.
+3. En **Inicio**, concede overlay y prueba **Simular oferta**. Arrastra la cabecera de la tarjeta para guardar su posición; abre Detalle para ver costos.
+4. Para ofertas reales, activa accesibilidad y una prueba o suscripción desde **Premium** (o acceso de desarrollo en debug). Pulsa **▶ Iniciar radar**; el botón cambia a **■ Detener radar** cuando el servicio confirma el arranque. En Android 11 o superior, el servicio autorizado puede tomar capturas automáticamente cuando una plataforma habilitada está en primer plano y analizarlas localmente. Tras actualizar desde una versión anterior, desactiva y reactiva la accesibilidad de Conviene para conceder esa capacidad y comprueba **Captura por accesibilidad habilitada**. En Android 8–10, o si esa vía falla, pulsa **Autorizar sesión OCR** y acepta la captura manual de pantalla completa. La alternativa manual requiere autorización del sistema en cada sesión.
+5. Guarda una oferta como pendiente y confirma estado e ingreso final desde **Finanzas → Viajes**. El importe final es el recibido después de comisiones, excluyendo reembolsos de peajes.
+6. Registra combustible y otros pagos en Gastos. Las propinas o bonos que ya estén incluidos en un viaje no deben registrarse otra vez como adicionales.
+7. En **Auto**, concede ubicación solo durante el uso y guarda manualmente dónde estacionaste. La navegación se abre en una app de mapas instalada.
+
+Accesibilidad no pulsa botones ni acepta/rechaza viajes. Un clic detectado solo puede sugerir un registro pendiente. Su desaparición no prueba rechazo ni finalización. El proceso no se reinicia automáticamente al arrancar el teléfono.
+
+En las tarjetas **Pon Tu Precio** de DiDi México se utiliza el precio de **Aceptar**, no los importes de contraoferta. En **Centro de viajes**, cada tarjeta visible tiene su evaluación y un marcador a su altura. Al tocar un marcador se abre el detalle de esa oferta. Al desplazar la lista se retiran los marcadores anteriores y se colocan de nuevo con las coordenadas actualizadas; no se guarda el contenido de pantalla ni sus posiciones.
+
+## Reglas
+
+- Distancia y tiempo de evaluación incluyen recogida más trayecto; ausencia no significa cero.
+- Ingreso efectivo = oferta × (1 − comisión configurada).
+- Energía = kilómetros / rendimiento × precio de litro o kWh.
+- Mantenimiento estimado = kilómetros × costo por km.
+- Utilidad estimada de oferta = ingreso efectivo − energía − mantenimiento.
+- Verde exige ambos mínimos verdes y recogida dentro del máximo. Amarillo exige ambos mínimos amarillos. Rojo no cumple ambos; datos incompletos producen estado desconocido.
+- Las ofertas y viajes conservan una instantánea de configuración. Los cambios de costos no recalculan el pasado.
+- Solo viajes completados y confirmados producen ingresos en reportes.
+- **Utilidad estimada:** ingresos finales + adicionales − costos estimados.
+- **Resultado de caja:** ingresos finales + adicionales − gastos registrados. Nunca se descuentan además los costos estimados en esta cifra.
+- Los promedios se calculan dividiendo totales, no promediando ratios. Los reportes no mezclan monedas y usan la fecha local del teléfono.
+- MXN se presenta con dos decimales, CLP sin decimales; cálculos monetarios con `BigDecimal`, redondeo `HALF_UP` al mostrar.
+
+## Arquitectura
+
+- `core`: modelos serializables, reglas financieras, política local de acceso, parsers y seguimiento de sesiones de oferta. Sin Android, para probar sus invariantes en JVM.
+- `app`: Compose y navegación, Hilt, Room para registros versionados en JSON, DataStore para preferencias, servicio de accesibilidad, overlay nativo de WindowManager, MediaProjection + ML Kit local y Google Play Billing.
+- `server`: Ktor, PostgreSQL y validación oficial de compras. Solo guarda hash SHA-256 del token, producto, estado y vigencias. Google es la autoridad; las notificaciones solo disparan una nueva consulta.
+
+El esquema Room se exporta a `app/schemas`. No se usa migración destructiva. Para cambiar el esquema en futuras versiones debe agregarse una migración; para modificar el formato JSON deben mantenerse campos compatibles o migrarse explícitamente.
+
+Sin sincronización de finanzas, cuentas propias, cámara o GPS continuo. El respaldo automático Android está desactivado para no copiar información local sin un flujo de respaldo explícito.
+
+## Documentación operativa
+
+- [Google Play y despliegue](docs/PRODUCCION.md).
+- [Pruebas en dispositivos y muestras pendientes](docs/VALIDACION.md).
+- [Inspección de Ruta Rentable y captura por accesibilidad](docs/ANALISIS_RUTA_RENTABLE.md).
+
+Las pruebas de JVM y una compilación no acreditan compatibilidad real con plataformas, compras, fabricantes o revisión de Google Play.
