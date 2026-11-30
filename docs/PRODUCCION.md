@@ -77,8 +77,10 @@ No envíes a estos endpoints viajes, ubicaciones, capturas, importes de ofertas 
 ## 5. Compilar y probar compras
 
 ```powershell
-.\gradlew.bat :app:bundleRelease -PbillingApiUrl=https://TU_DOMINIO
+.\gradlew.bat :app:bundleRelease -PbillingApiUrl=https://TU_DOMINIO -PprivacyPolicyUrl=https://URL_PUBLICA_DE_PRIVACIDAD
 ```
+
+Las tareas release fallan si alguna de las dos URL falta o no es HTTPS pública. `-PskipReleaseChecks=true` solo sirve para inspeccionar el binario en local (16 KB, tamaño); ese AAB no debe subirse.
 
 Configura firma de subida en Android Studio antes de distribuir: la configuración del repositorio no contiene claves privadas. Sube el AAB a pruebas internas, instala desde Play con una cuenta tester y prueba compra, prueba gratuita, restauración, cancelación, expiración y cuenta no elegible.
 

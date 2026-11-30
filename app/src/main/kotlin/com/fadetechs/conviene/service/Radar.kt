@@ -37,8 +37,10 @@ import javax.inject.Singleton
     private var lastValidAt = 0L
     private var lastCompleteAccessibilityAt = 0L
     private var lastOcrAt = 0L
+    suspend fun permitsScreenReading(platform: Platform? = null) = active.value && prefs.screenReadingConsent.first() &&
+        (platform == null || platform in prefs.config.first().enabled)
     suspend fun process(platform: Platform, nodes: List<ScreenText>, fromOcr: Boolean = false, revision: Long = screenRevision) = processing.withLock {
-        if (!active.value || revision != screenRevision) return@withLock
+        if (!permitsScreenReading(platform) || revision != screenRevision) return@withLock
         val config = prefs.config.first()
         if (platform !in config.enabled) { message.value = "${platform.label}: plataforma deshabilitada en Ajustes"; return@withLock }
         if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
@@ -69,6 +71,7 @@ import javax.inject.Singleton
         }
     }
     suspend fun suggestAcceptance(bounds: ScreenBounds?, text: String) {
+        if (!permitsScreenReading()) return
         val rawFare = Regex("\\$\\s*([0-9.,]+)").find(text)?.groupValues?.get(1)
         val fare = rawFare?.let { parser.parseAmount(it, prefs.config.first().country) }
         if(rawFare != null && fare == null) return
@@ -136,6 +139,9 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         scope.launch {
             while (isActive) {
                 val entitlement = prefs.entitlement.first()
+                if (radar.active.value && !prefs.screenReadingConsent.first()) {
+                    radar.stop("Acepta el aviso de lectura desde Accesibilidad en Inicio"); break
+                }
                 if (radar.active.value && !entitlement.permitsAnalysis(System.currentTimeMillis())) {
                     radar.stop("Conecta para verificar tu suscripción"); break
                 }
@@ -170,6 +176,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                         prefs.config.first().validate()
                         require(Settings.canDrawOverlays(this@RadarService)) { "Falta permiso para mostrar la tarjeta" }
                         if(intent.action == ACTION_START) {
+                            require(prefs.screenReadingConsent.first()) { "Acepta el aviso de lectura desde Accesibilidad en Inicio" }
                             require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa o verifica tu acceso Premium" }
                             require(accessibilityEnabled(this@RadarService)) { "Accesibilidad desactivada; vuelve a conceder el permiso" }
                             radar.clear()

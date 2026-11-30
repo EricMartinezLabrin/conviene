@@ -13,6 +13,8 @@ import com.fadetechs.conviene.data.Preferences
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import javax.inject.Inject
 import kotlin.coroutines.resume
 
@@ -24,10 +26,24 @@ import kotlin.coroutines.resume
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var debounce: Job? = null
     private var captureLoop: Job? = null
+    private var hasScreenReadingConsent = false
+    private var enabledPlatforms = emptySet<Platform>()
     private fun focusedWindow() = windows.firstOrNull { it.isFocused } ?: windows.firstOrNull { it.isActive }
     private fun focusedRoot() = focusedWindow()?.root ?: rootInActiveWindow
     override fun onServiceConnected() {
         super.onServiceConnected()
+        scope.launch {
+            preferences.screenReadingConsent.catch { emit(false) }.collect { accepted ->
+                hasScreenReadingConsent = accepted
+                if (!accepted) {
+                    debounce?.cancel()
+                    if (radar.active.value) radar.stop("Acepta el aviso de lectura desde Accesibilidad en Inicio")
+                }
+            }
+        }
+        scope.launch {
+            preferences.config.catch { enabledPlatforms = emptySet() }.collect { enabledPlatforms = it.enabled }
+        }
         radar.nativeCaptureAvailable.value = Build.VERSION.SDK_INT >= 30 && serviceInfo.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0
         captureLoop?.cancel()
         captureLoop = scope.launch {
@@ -35,7 +51,7 @@ import kotlin.coroutines.resume
                 try {
                     if(!radar.active.value) {
                         radar.ocrStatus.value = "OCR en espera: inicia el radar"
-                    } else if(!radar.capturing.value) {
+                    } else if(hasScreenReadingConsent && !radar.capturing.value) {
                         if(Build.VERSION.SDK_INT >= 30 && radar.nativeCaptureAvailable.value) {
                             val pkg = focusedRoot()?.packageName?.toString()
                             radar.foregroundPackage.value = pkg
@@ -58,7 +74,7 @@ import kotlin.coroutines.resume
     }
     @androidx.annotation.RequiresApi(30)
     private suspend fun captureNative(platform: Platform) {
-        if(!overlay.captureReady) return
+        if(!overlay.captureReady || !radar.permitsScreenReading(platform)) return
         val revision = radar.screenRevision
         radar.ocrStatus.value = "Accesibilidad: solicitando captura"
         val result = overlay.withoutOverlay { withTimeoutOrNull(3000) { requestScreenshot() } }
@@ -77,6 +93,10 @@ import kotlin.coroutines.resume
     }
     @androidx.annotation.RequiresApi(30)
     private suspend fun requestScreenshot(): ScreenshotResult? = suspendCancellableCoroutine { continuation ->
+        if (!hasScreenReadingConsent || !radar.active.value) {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -98,7 +118,7 @@ import kotlin.coroutines.resume
         }
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !radar.active.value) return
+        if (event == null || !radar.active.value || !hasScreenReadingConsent) return
         // DiDi also presents offers in focused TYPE_SYSTEM / APPLICATION_OVERLAY windows.
         val activeWindow = focusedWindow()
         val root = activeWindow?.root ?: rootInActiveWindow
@@ -107,6 +127,11 @@ import kotlin.coroutines.resume
         val platform = pkg?.let(Platform::fromPackage) ?: run {
             debounce?.cancel()
             if(pkg != packageName || radar.evaluations.value.none { it.evaluation.offer.simulated }) radar.clear()
+            return
+        }
+        if (platform !in enabledPlatforms) {
+            debounce?.cancel()
+            radar.clear()
             return
         }
         if(event.packageName?.toString() == packageName && pkg != packageName) return
@@ -121,6 +146,7 @@ import kotlin.coroutines.resume
         if(debounce?.isActive == true) return
         debounce = scope.launch {
             delay(150)
+            if (!radar.permitsScreenReading()) return@launch
             val currentRoot = focusedRoot() ?: run { radar.process(platform, emptyList()); return@launch }
             if (currentRoot.packageName?.toString() != pkg) return@launch
             val texts = mutableListOf<ScreenText>()

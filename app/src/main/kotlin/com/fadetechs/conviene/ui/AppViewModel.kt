@@ -20,6 +20,7 @@ import javax.inject.Inject
     val entitlement = prefs.entitlement.stateIn(viewModelScope, SharingStarted.Eagerly, Entitlement())
     val ledger = repository.ledger.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ledger())
     val parking = prefs.parking.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val screenReadingConsent = prefs.screenReadingConsent.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val error = MutableStateFlow<String?>(null)
     val editTripId = MutableStateFlow<String?>(null)
     init { subscriptions.connect() }
@@ -38,9 +39,22 @@ import javax.inject.Inject
         val context = getApplication<Application>()
         config.value.validate()
         require(Settings.canDrawOverlays(context)) { "Concede el permiso de mostrar sobre otras aplicaciones" }
-        if (!simulation) require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+        if (!simulation) {
+            require(prefs.screenReadingConsent.first()) { "Antes de iniciar el radar, abre Accesibilidad en Inicio y acepta el aviso de lectura de pantalla" }
+            require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+        }
         context.startForegroundService(Intent(context, RadarService::class.java)
             .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
     }
     fun stopRadar() { radar.stop(); getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java)) }
+    /** Stop radar and capture immediately, then persist the withdrawal; a failed write is reported, services stay stopped. */
+    fun revokeScreenReadingConsent() = withdrawScreenReading(viewModelScope,
+        stopReaders = {
+            val context = getApplication<Application>()
+            radar.stop(WITHDRAWAL_STOPPED)
+            context.stopService(Intent(context, CaptureService::class.java))
+            context.stopService(Intent(context, RadarService::class.java))
+        },
+        persist = { prefs.setScreenReadingConsent(false) },
+        report = { message -> radar.message.value = message; error.value = message })
 }

@@ -87,6 +87,11 @@ Sin sincronización de finanzas, cuentas propias, cámara o GPS continuo. El res
 
 ## Documentación operativa
 
+- [Diagnóstico y pendientes para Google Play y App Store](docs/PUBLICACION_TIENDAS.md).
+- [Borrador de política de privacidad e inventario de datos](docs/PRIVACIDAD_BORRADOR.md).
+- [Justificación de servicios en primer plano para Play Console](docs/JUSTIFICACION_FGS.md).
+- [Informe de revisión del 30-11-2026](docs/INFORME_REVISION_2026-11-30.md).
+- [Inventario y preparación de Play Console, servidor y dominio](docs/PREPARACION_EXTERNA.md).
 - [Google Play y despliegue](docs/PRODUCCION.md).
 - [Pruebas en dispositivos y muestras pendientes](docs/VALIDACION.md).
 - [Inspección de Ruta Rentable y captura por accesibilidad](docs/ANALISIS_RUTA_RENTABLE.md).

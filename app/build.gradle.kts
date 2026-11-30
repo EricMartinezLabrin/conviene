@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -6,6 +8,13 @@ plugins {
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
 }
+// Public endpoints are injected per build (-PbillingApiUrl=..., -PprivacyPolicyUrl=...); nothing secret belongs here.
+val billingApiUrl = providers.gradleProperty("billingApiUrl").getOrElse("")
+val privacyPolicyUrl = providers.gradleProperty("privacyPolicyUrl").getOrElse("")
+fun isPublicHttpsUrl(value: String) = !value.contains('"') && runCatching { URI(value) }.getOrNull()
+    ?.let { it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.rawUserInfo == null &&
+        it.rawQuery == null && it.rawFragment == null && (it.port == -1 || it.port in 1..65535) } == true // Same rules as billingVerificationEndpoint.
+
 android {
     namespace = "com.fadetechs.conviene"
     compileSdk = 36
@@ -16,7 +25,8 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "BILLING_API_URL", "\"${providers.gradleProperty("billingApiUrl").getOrElse("")}\"")
+        buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
+        buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -25,6 +35,18 @@ android {
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+// A release without its subscription server or public privacy policy cannot pass Play review or verify purchases.
+// -PskipReleaseChecks=true exists only for local binary inspection (16 KB, size); never upload that build.
+val checkReleaseConfiguration by tasks.registering {
+    val skip = providers.gradleProperty("skipReleaseChecks").map { it.toBoolean() }.getOrElse(false)
+    doLast {
+        if (skip) { logger.warn("Release checks skipped: build for local inspection only, do not upload."); return@doLast }
+        check(isPublicHttpsUrl(billingApiUrl)) { "Release requires -PbillingApiUrl=https://<subscription server>" }
+        check(isPublicHttpsUrl(privacyPolicyUrl)) { "Release requires -PprivacyPolicyUrl=https://<public privacy policy>" }
+    }
+}
+tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseConfiguration) }
 dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
