@@ -12,7 +12,8 @@ plugins {
 val billingApiUrl = providers.gradleProperty("billingApiUrl").getOrElse("")
 val privacyPolicyUrl = providers.gradleProperty("privacyPolicyUrl").getOrElse("")
 fun isPublicHttpsUrl(value: String) = !value.contains('"') && runCatching { URI(value) }.getOrNull()
-    ?.let { it.scheme == "https" && !it.host.isNullOrBlank() && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null } == true
+    ?.let { it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.rawUserInfo == null &&
+        it.rawQuery == null && it.rawFragment == null && (it.port == -1 || it.port in 1..65535) } == true // Same rules as billingVerificationEndpoint.
 
 android {
     namespace = "com.fadetechs.conviene"

@@ -27,6 +27,21 @@ Servidor: `docker build -f server/Dockerfile .` correcto (imagen local arm64 de 
 Compras: **no probadas**. No existe app en Play Console, productos, servidor desplegado ni URL de privacidad.
 Acceso dev: además de `AccessPolicyTest`, se activó Premium de desarrollo en el APK debug y se instaló encima el APK release (firmado solo para prueba local con la clave debug estándar, conservando datos). Release no mostró el panel de desarrollo y el estado quedó «Pendiente de verificar»; Inicio pidió activar la prueba. Release sin `-PbillingApiUrl` o `-PprivacyPolicyUrl` HTTPS falla en `checkReleaseConfiguration`; el binario de inspección se generó con `-PskipReleaseChecks=true` y no es subible.
 
+### Correcciones tras la revisión independiente — 30 de noviembre de 2026
+
+- **Retirada del consentimiento:** el radar, la captura y el servicio se detienen antes de cualquier operación suspendible;
+  después se guarda la retirada. Si el guardado falla, se informa y nada se reinicia. `ScreenReadingWithdrawalTest`
+  (4 JVM): orden detener → guardar, fallo de escritura `IOException` informado, operación cancelada que igualmente
+  detiene y escritura que no se interrumpe una vez iniciada.
+- **Condiciones de suscripción:** se conservan `billingCycleCount` y `recurrenceMode`. Fases finitas («MXN 49.00 cada mes
+  durante 3 meses, luego MXN 99.00 cada mes»), indefinidas y de cobro único («Pago único de … por 1 año»), y texto de
+  renovación del diálogo derivado de las mismas fases. `PricingTextTest`: 7 JVM, incluidas las anteriores de prueba
+  gratuita y plan anual. Los importes son ficticios; no se consultaron productos reales de Play.
+- **Validación release:** puerto ausente o entre 1 y 65535, igual que `billingVerificationEndpoint`.
+  `checkReleaseConfiguration` rechaza `:0` y `:65536` (también en la URL de privacidad) y acepta `:8443`.
+- Resultados: app JVM 19/19, Lint 0 errores (37 avisos), instrumentadas de consentimiento y lectura 6/6 en el emulador
+  dedicado. No se repitieron Docker ni 16 KB: estos cambios no afectan a esas comprobaciones.
+
 ## Comprobación realizada el 29 de noviembre de 2026
 
 - Motor: 10 pruebas JVM aprobadas.

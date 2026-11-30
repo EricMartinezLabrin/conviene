@@ -491,7 +491,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         if(plans.isEmpty()) Text("Planes no disponibles. La instalación debe tener acceso a Google Play y a los productos configurados.")
         plans.forEach { plan -> Panel {
             Heading(plan.title); Text(plan.price)
-            Text(if(plan.hasTrial) "Prueba de 7 días si Google Play confirma tu elegibilidad." else "Sin prueba gratuita disponible para esta oferta.")
+            Text(if(plan.hasTrial) "Incluye el periodo gratuito indicado si Google Play confirma tu elegibilidad." else "Sin prueba gratuita disponible para esta oferta.")
             Button({ selected = plan }, enabled = !busy) { Text(if(plan.hasTrial) "Ver prueba y suscripción" else "Ver suscripción") }
         } }
         if(message.isNotBlank()) Text(message)
@@ -501,7 +501,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         PrivacyPolicyLink(vm)
     }
     selected?.let { plan -> AlertDialog(onDismissRequest = { selected = null }, title = { Text("Suscripción ${plan.title.lowercase()}") },
-        text = { Text("${plan.price}\n${if(plan.hasTrial) "La prueba dura 7 días para usuarios elegibles. " else ""}La suscripción se renueva automáticamente y Google Play cobrará según las condiciones mostradas antes de confirmar. Puedes cancelar en Google Play antes de la renovación.") },
+        text = { Text("${plan.price}\n${if(plan.hasTrial) "El periodo gratuito solo aplica si Google Play confirma tu elegibilidad. " else ""}${plan.renewal} Google Play muestra el cobro definitivo antes de confirmar.") },
         confirmButton = { TextButton({ vm.subscriptions.buy(activity, plan); selected = null }) { Text("Continuar en Google Play") } },
         dismissButton = { TextButton({ selected = null }) { Text("Cancelar") } }) }
 }

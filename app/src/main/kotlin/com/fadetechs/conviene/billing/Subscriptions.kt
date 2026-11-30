@@ -20,8 +20,17 @@ import kotlin.coroutines.resumeWithException
 
 data class Plan(val product: ProductDetails, val offer: ProductDetails.SubscriptionOfferDetails) {
     val title get() = if (offer.basePlanId == "annual") "Anual" else "Mensual"
-    val price get() = describePricing(offer.pricingPhases.pricingPhaseList.map { PricePhase(it.formattedPrice, it.billingPeriod, it.priceAmountMicros) })
-    val hasTrial get() = offer.pricingPhases.pricingPhaseList.firstOrNull()?.let { it.priceAmountMicros == 0L && it.billingPeriod == "P7D" } == true
+    private val phases get() = offer.pricingPhases.pricingPhaseList.map {
+        PricePhase(it.formattedPrice, it.billingPeriod, it.priceAmountMicros, it.billingCycleCount, when (it.recurrenceMode) {
+            ProductDetails.RecurrenceMode.INFINITE_RECURRING -> Recurrence.INFINITE
+            ProductDetails.RecurrenceMode.FINITE_RECURRING -> Recurrence.FINITE
+            ProductDetails.RecurrenceMode.NON_RECURRING -> Recurrence.ONCE
+            else -> Recurrence.UNKNOWN
+        })
+    }
+    val price get() = describePricing(phases)
+    val renewal get() = renewalTerms(phases)
+    val hasTrial get() = phases.firstOrNull()?.let { it.priceAmountMicros == 0L && it.recurrence != Recurrence.INFINITE } == true
 }
 @Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

@@ -1,24 +1,56 @@
 package com.fadetechs.conviene.billing
 
-/** Play returns ISO-8601 periods (P7D, P1M, P1Y); show buyers plain terms before they confirm. */
-internal data class PricePhase(val formattedPrice: String, val billingPeriod: String, val priceAmountMicros: Long)
+/** How Play applies a pricing phase (ProductDetails.RecurrenceMode). */
+internal enum class Recurrence { INFINITE, FINITE, ONCE, UNKNOWN }
+
+/**
+ * One Play pricing phase, keeping what buyers must see before confirming: price, ISO-8601 period (P7D, P1M, P1Y),
+ * how many billing cycles it lasts and whether it recurs.
+ */
+internal data class PricePhase(val formattedPrice: String, val billingPeriod: String, val priceAmountMicros: Long,
+    val billingCycleCount: Int, val recurrence: Recurrence)
 
 private val isoPeriod = Regex("^P(\\d+)([DWMY])$")
+private val units = mapOf("D" to ("día" to "días"), "W" to ("semana" to "semanas"), "M" to ("mes" to "meses"), "Y" to ("año" to "años"))
 
+private fun span(count: Int, unit: String): String = units.getValue(unit).let { (one, many) -> if (count == 1) "1 $one" else "$count $many" }
+
+/** «mes», «3 meses», «7 días»: the period between charges. Unknown formats are shown unchanged rather than guessed. */
 internal fun billingPeriodLabel(period: String): String {
     val match = isoPeriod.matchEntire(period) ?: return period
     val count = match.groupValues[1].toInt()
-    val (one, many) = when (match.groupValues[2]) {
-        "D" -> "día" to "días"
-        "W" -> "semana" to "semanas"
-        "M" -> "mes" to "meses"
-        else -> "año" to "años"
-    }
-    return if (count == 1) one else "$count $many"
+    return if (count == 1) units.getValue(match.groupValues[2]).first else span(count, match.groupValues[2])
 }
 
-internal fun describePricing(phases: List<PricePhase>): String = phases.joinToString(", luego ") { phase ->
-    val period = billingPeriodLabel(phase.billingPeriod)
-    val span = if (isoPeriod.matchEntire(phase.billingPeriod)?.groupValues?.get(1) == "1") "1 $period" else period
-    if (phase.priceAmountMicros == 0L) "Gratis durante $span" else "${phase.formattedPrice} cada $period"
+/** Total time covered by [cycles] periods: P1M × 3 → «3 meses», P7D × 1 → «7 días». */
+private fun duration(period: String, cycles: Int): String {
+    val match = isoPeriod.matchEntire(period) ?: return if (cycles <= 1) period else "$cycles × $period"
+    return span(match.groupValues[1].toInt() * cycles.coerceAtLeast(1), match.groupValues[2])
+}
+
+private fun describe(phase: PricePhase): String {
+    val free = phase.priceAmountMicros == 0L
+    return when (phase.recurrence) {
+        Recurrence.INFINITE -> if (free) "Gratis" else "${phase.formattedPrice} cada ${billingPeriodLabel(phase.billingPeriod)}"
+        Recurrence.FINITE -> {
+            val total = duration(phase.billingPeriod, phase.billingCycleCount)
+            if (free) "Gratis durante $total"
+            else if (phase.billingCycleCount <= 1) "${phase.formattedPrice} por $total"
+            else "${phase.formattedPrice} cada ${billingPeriodLabel(phase.billingPeriod)} durante $total"
+        }
+        Recurrence.ONCE -> if (free) "Gratis durante ${duration(phase.billingPeriod, 1)}"
+            else "Pago único de ${phase.formattedPrice} por ${duration(phase.billingPeriod, 1)}"
+        Recurrence.UNKNOWN -> "${phase.formattedPrice} por ${duration(phase.billingPeriod, 1)} (condiciones según Google Play)"
+    }
+}
+
+/** Price schedule in order, e.g. «MXN 49.00 cada mes durante 3 meses, luego MXN 99.00 cada mes». */
+internal fun describePricing(phases: List<PricePhase>): String = phases.joinToString(", luego ", transform = ::describe)
+
+/** Renewal statement for the confirmation dialog, derived from the same phases. */
+internal fun renewalTerms(phases: List<PricePhase>): String = when (phases.lastOrNull()?.recurrence) {
+    Recurrence.INFINITE -> "Se renueva automáticamente con el último precio indicado hasta que canceles en Google Play. " +
+        "Puedes cancelar antes de cada renovación."
+    Recurrence.FINITE, Recurrence.ONCE -> "No se renueva automáticamente: el acceso termina al acabar el periodo indicado."
+    else -> "Revisa en Google Play las condiciones de renovación antes de confirmar."
 }

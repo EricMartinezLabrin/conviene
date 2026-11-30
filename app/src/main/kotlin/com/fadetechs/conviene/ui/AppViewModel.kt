@@ -47,12 +47,14 @@ import javax.inject.Inject
             .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
     }
     fun stopRadar() { radar.stop(); getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java)) }
-    /** Withdraw in-app consent first so every reader is gated, then stop the radar and any capture session. */
-    fun revokeScreenReadingConsent() = action(false) {
-        prefs.setScreenReadingConsent(false)
-        val context = getApplication<Application>()
-        radar.stop("Consentimiento retirado: Conviene no lee la pantalla. También puedes desactivar la accesibilidad en Ajustes de Android.")
-        context.stopService(Intent(context, CaptureService::class.java))
-        context.stopService(Intent(context, RadarService::class.java))
-    }
+    /** Stop radar and capture immediately, then persist the withdrawal; a failed write is reported, services stay stopped. */
+    fun revokeScreenReadingConsent() = withdrawScreenReading(viewModelScope,
+        stopReaders = {
+            val context = getApplication<Application>()
+            radar.stop(WITHDRAWAL_STOPPED)
+            context.stopService(Intent(context, CaptureService::class.java))
+            context.stopService(Intent(context, RadarService::class.java))
+        },
+        persist = { prefs.setScreenReadingConsent(false) },
+        report = { message -> radar.message.value = message; error.value = message })
 }
