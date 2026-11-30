@@ -13,7 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import java.net.HttpURLConnection
-import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -81,10 +80,8 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         finally { busy.value = false }
     }
     private suspend fun verify(token: String): Entitlement = withContext(Dispatchers.IO) {
-        require(BuildConfig.BILLING_API_URL.startsWith("https://")) { "Falta configurar la URL HTTPS del servidor de suscripciones" }
-        val base = URI(BuildConfig.BILLING_API_URL)
-        require(base.userInfo == null && base.host != null)
-        val connection = URI(BuildConfig.BILLING_API_URL.trimEnd('/') + "/v1/purchases/verify").toURL().openConnection() as HttpURLConnection
+        val endpoint = billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
+        val connection = endpoint.toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false; connection.doOutput = true
@@ -97,6 +94,12 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         } finally { connection.disconnect() }
     }
     fun buy(activity: Activity, plan: Plan) {
+        try {
+            billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
+        } catch (e: IllegalArgumentException) {
+            message.value = e.message ?: "El servidor de suscripciones no está configurado"
+            return
+        }
         val details = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(plan.product).setOfferToken(plan.offer.offerToken).build()
         val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(details)).build())
         if (result.responseCode != BillingClient.BillingResponseCode.OK) message.value = "No se pudo abrir la compra: ${result.debugMessage}"

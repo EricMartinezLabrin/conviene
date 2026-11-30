@@ -20,6 +20,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+const val SCREEN_READING_CONSENT_VERSION = 1
 private val Context.preferences by preferencesDataStore("conviene")
 
 @Entity(tableName = "records", primaryKeys = ["id", "kind"], indices = [Index(value = ["kind", "timestamp"])])
@@ -45,6 +46,8 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     private val entitlementKey = stringPreferencesKey("entitlement")
     private val developmentUntilKey = longPreferencesKey("debug_premium_until")
     private val parkingKey = stringPreferencesKey("parking")
+    private val screenReadingConsentKey = intPreferencesKey("screen_reading_consent_version")
+    val screenReadingConsent: Flow<Boolean> = context.preferences.data.map { it[screenReadingConsentKey] == SCREEN_READING_CONSENT_VERSION }
     val config: Flow<DriverConfig> = context.preferences.data.map { p -> p[configKey]?.let { runCatching { codec.decodeFromString<DriverConfig>(it) }.getOrNull() } ?: DriverConfig() }
     val entitlement: Flow<Entitlement> = context.preferences.data.map { p ->
         val verified = p[entitlementKey]?.let { runCatching { codec.decodeFromString<Entitlement>(it) }.getOrNull() } ?: Entitlement()
@@ -57,6 +60,12 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
         p[configKey] = codec.encodeToString(config.copy(overlayX = x, overlayY = y))
     } }
     suspend fun saveEntitlement(value: Entitlement) { context.preferences.edit { it[entitlementKey] = codec.encodeToString(value) } }
+    suspend fun setScreenReadingConsent(accepted: Boolean) {
+        context.preferences.edit { p ->
+            if (accepted) p[screenReadingConsentKey] = SCREEN_READING_CONSENT_VERSION
+            else p.remove(screenReadingConsentKey)
+        }
+    }
     suspend fun setDevelopmentAccess(enabled: Boolean) {
         check(BuildConfig.DEBUG) { "El acceso de desarrollo solo existe en APK debug" }
         context.preferences.edit { p ->

@@ -22,7 +22,7 @@ import javax.inject.Singleton
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val processing = Mutex()
     suspend fun read(bitmap: Bitmap, platform: Platform, revision: Long, overlays: List<ScreenBounds>, source: String) = processing.withLock {
-        if(!radar.active.value || radar.screenRevision != revision) return@withLock
+        if(!radar.permitsScreenReading(platform) || radar.screenRevision != revision) return@withLock
         radar.ocrStatus.value = "$source: leyendo imagen ${bitmap.width}×${bitmap.height}"
         // Complete the native task before the caller recycles the bitmap, even on service shutdown.
         val result = withContext(NonCancellable + Dispatchers.Default) {

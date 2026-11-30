@@ -12,6 +12,7 @@ import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.*
 import com.fadetechs.conviene.service.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -30,11 +31,13 @@ class ScreenOcrTest {
     private fun recognize(express: Boolean) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = Preferences(context)
+        val previousConsent = prefs.screenReadingConsent.first()
         val db = Room.inMemoryDatabaseBuilder(context, ConvieneDatabase::class.java).build()
         val bitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
         try {
             prefs.saveConfig(DriverConfig(energyPrice = decimal("20"), efficiency = 10.0, maintenancePerKm = decimal("1"), greenKm = decimal("6"), greenHour = decimal("180"), yellowKm = decimal("4"), yellowHour = decimal("100"), dailyGoal = decimal("1000"), configured = true))
             prefs.setDevelopmentAccess(true)
+            prefs.setScreenReadingConsent(true)
             val radar = Radar(prefs, LedgerRepository(db, db.records()))
             radar.active.value = true; radar.foregroundPackage.value = Platform.DIDI.packageName
             val canvas = Canvas(bitmap)
@@ -75,6 +78,6 @@ class ScreenOcrTest {
             assertTrue(values.all { it.evaluation.level != Level.UNKNOWN && it.cardBounds != null })
             assertTrue(radar.ocrStatus.value.contains("líneas leídas"))
             radar.stop()
-        } finally { bitmap.recycle(); prefs.setDevelopmentAccess(false); db.close() }
+        } finally { bitmap.recycle(); prefs.setDevelopmentAccess(false); prefs.setScreenReadingConsent(previousConsent); db.close() }
     }
 }

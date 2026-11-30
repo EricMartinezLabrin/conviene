@@ -38,7 +38,10 @@ import javax.inject.Inject
         val context = getApplication<Application>()
         config.value.validate()
         require(Settings.canDrawOverlays(context)) { "Concede el permiso de mostrar sobre otras aplicaciones" }
-        if (!simulation) require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+        if (!simulation) {
+            require(prefs.screenReadingConsent.first()) { "Antes de iniciar el radar, abre Accesibilidad en Inicio y acepta el aviso de lectura de pantalla" }
+            require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+        }
         context.startForegroundService(Intent(context, RadarService::class.java)
             .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
     }

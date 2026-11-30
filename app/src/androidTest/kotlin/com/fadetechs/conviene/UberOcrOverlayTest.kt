@@ -13,6 +13,7 @@ import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.*
 import com.fadetechs.conviene.service.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -29,6 +30,7 @@ class UberOcrOverlayTest {
         }
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = Preferences(context)
+        val previousConsent = prefs.screenReadingConsent.first()
         val db = Room.inMemoryDatabaseBuilder(context, ConvieneDatabase::class.java).build()
         val ledger = LedgerRepository(db, db.records())
         val radar = Radar(prefs, ledger)
@@ -45,7 +47,7 @@ class UberOcrOverlayTest {
             Sample("58.70", "5.59", "14 min (5.7 km)", "14 min (4.8 km)", "10.5 km · 28 min", "125.79", Level.LOW),
             Sample("45.50", "9.10", "6 min (1.6 km)", "10 min (3.4 km)", "5.0 km · 16 min", "170.63", Level.HIGH))
         try {
-            prefs.saveConfig(config); prefs.setDevelopmentAccess(true)
+            prefs.saveConfig(config); prefs.setDevelopmentAccess(true); prefs.setScreenReadingConsent(true)
             radar.active.value = true; radar.foregroundPackage.value = Platform.UBER.packageName
             for((index, s) in samples.withIndex()) {
                 // Match the white-card/black-text contrast of the supplied images, without real addresses.
@@ -91,7 +93,7 @@ class UberOcrOverlayTest {
             }
         } finally {
             withContext(Dispatchers.Main) { overlay.hide() }
-            radar.stop(); prefs.setDevelopmentAccess(false); db.close()
+            radar.stop(); prefs.setDevelopmentAccess(false); prefs.setScreenReadingConsent(previousConsent); db.close()
         }
     }
 }
