@@ -54,9 +54,9 @@ Revisión: 30 de noviembre de 2026, sobre la propuesta `codex/store-readiness` (
 
 1. **Términos de las plataformas.** Device and Network Abuse prohíbe usar un servicio de forma que viole sus términos.
    No se han revisado los términos de Uber, DiDi e inDrive para conductores. Decisión y responsabilidad del titular.
-2. **`mediaProjection` para OCR.** El caso listado por Play es proyectar a otra pantalla; OCR local sería un caso
-   personalizado sin aceptación garantizada. En Android 11+ el radar ya captura por accesibilidad sin este servicio.
-   Opciones: declararlo y justificarlo, o retirar la alternativa MediaProjection y subir minSdk a 30 (pierde Android 8–10).
+2. **`mediaProjection` para OCR.** Decisión: se mantiene con la compatibilidad actual (Android 8+). La lista de casos
+   de uso de Play no es exhaustiva; se declara como caso no listado con descripción, consentimiento por sesión,
+   notificación, detención y vídeo: [JUSTIFICACION_FGS.md](JUSTIFICACION_FGS.md). La aprobación no está garantizada.
 3. **Ubicación precisa.** Desde 27-01-2027 Play pide justificar `ACCESS_FINE_LOCATION` (alcance por confirmar).
    Hoy solo se usa al guardar el estacionamiento.
 4. **Aprobación de accesibilidad.** Ni el aviso ni la compilación garantizan que Google acepte el uso declarado.
@@ -80,10 +80,11 @@ No se ha iniciado un cliente iOS. Fuentes oficiales de Apple consultadas el 30-1
 
 | Función Android | En iOS | Vía pública |
 | --- | --- | --- |
-| Leer texto de Uber/DiDi/inDrive (AccessibilityService) | **No** | No existe API para leer otra app ([seguridad](https://support.apple.com/guide/security/security-of-runtime-process-sec15bfe098e/web)) |
-| Panel flotante interactivo sobre otra app | **No** | Sustitutos parciales: PiP (riesgo de revisión), Live Activity, notificación |
-| Captura continua + OCR de otras apps | **Parcial, solo iOS 27+** | [ScreenCaptureKit iOS](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios): pantalla completa con selector del sistema; segundo plano por prototipar |
-| OCR de captura que el conductor importa | Sí | PhotosPicker o Share Extension + Vision |
+| Leer texto o interfaz de otra app (lectura por accesibilidad) | **No** | No hay API pública equivalente a AccessibilityService ([seguridad](https://support.apple.com/guide/security/security-of-runtime-process-sec15bfe098e/web)) |
+| Captura consentida de la pantalla completa, incluidas otras apps | **Sí, con indicador del sistema** | ReplayKit: extensión de broadcast iniciada por el usuario ([RPBroadcastSampleHandler](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler), marcada como reemplazada en el SDK de iOS 27); [ScreenCaptureKit en iOS 27+](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) |
+| OCR local de esas capturas | Sí; viabilidad continua por prototipar | Vision; límites de memoria de extensiones y ejecución en segundo plano por medir en iPhone real |
+| OCR de captura que el conductor toma e importa | Sí | PhotosPicker o Share Extension + Vision |
+| Panel flotante interactivo sobre otra app | **No** | Sustitutos parciales: notificación, Live Activity, PiP (riesgo de revisión) |
 | Calculadora, finanzas, reportes, estacionamiento | Sí | SwiftUI + almacenamiento local + Core Location |
 | Premium | Sí, con StoreKit 2 | App Store Server API / Notifications V2; Google Play no desbloquea iOS salvo que también se venda en iOS (3.1.3(b)) |
 
@@ -92,9 +93,13 @@ Opciones:
 - **A. Cliente SwiftUI sin radar (recomendada).** Calculadora de oferta, finanzas, reportes, estacionamiento e importación
   voluntaria de capturas con Vision. Las reglas de `core` (~400 líneas) se portan a Swift con `Decimal` y se comparan
   contra los mismos casos numéricos de las pruebas JVM. Es la de menor trabajo con utilidad real y bajo riesgo de revisión.
-- **B. A + prototipo de radar con ScreenCaptureKit.** Solo iOS 27+, captura de pantalla completa con indicador,
-  aviso por notificación o Live Activity en lugar de panel. Riesgos 2.5.14, 2.5.4, 5.1.1 y 5.2.2 (términos de terceros);
-  conviene consultar a App Review antes de invertir.
+- **B. A + prototipo de radar por captura consentida.** Captura de pantalla completa iniciada por el usuario
+  (ReplayKit; ScreenCaptureKit en iOS 27+) con OCR de Vision y aviso por notificación o Live Activity en lugar de panel.
+  Hay que medir en iPhone real la memoria, la ejecución en segundo plano y la latencia. Riesgos 2.5.14, 2.5.4, 5.1.1 y
+  5.2.2 (términos de terceros); conviene consultar a App Review antes de invertir.
+
+Ninguna opción está aprobada. No se descarta una función solo porque falte un ejemplo oficial; se descarta cuando no
+existe API pública que la permita.
 - **Descartado sin evidencia nueva:** Flutter, React Native o Kotlin Multiplatform. El radar, que es lo difícil, no depende
   del framework; `core` es pequeño y portarlo cuesta menos que migrar el proyecto.
 
