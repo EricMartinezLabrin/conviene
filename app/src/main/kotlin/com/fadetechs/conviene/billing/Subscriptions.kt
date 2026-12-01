@@ -13,7 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import java.net.HttpURLConnection
-import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -21,8 +20,17 @@ import kotlin.coroutines.resumeWithException
 
 data class Plan(val product: ProductDetails, val offer: ProductDetails.SubscriptionOfferDetails) {
     val title get() = if (offer.basePlanId == "annual") "Anual" else "Mensual"
-    val price get() = offer.pricingPhases.pricingPhaseList.joinToString(" → ") { "${it.formattedPrice} / ${it.billingPeriod}" }
-    val hasTrial get() = offer.pricingPhases.pricingPhaseList.firstOrNull()?.let { it.priceAmountMicros == 0L && it.billingPeriod == "P7D" } == true
+    private val phases get() = offer.pricingPhases.pricingPhaseList.map {
+        PricePhase(it.formattedPrice, it.billingPeriod, it.priceAmountMicros, it.billingCycleCount, when (it.recurrenceMode) {
+            ProductDetails.RecurrenceMode.INFINITE_RECURRING -> Recurrence.INFINITE
+            ProductDetails.RecurrenceMode.FINITE_RECURRING -> Recurrence.FINITE
+            ProductDetails.RecurrenceMode.NON_RECURRING -> Recurrence.ONCE
+            else -> Recurrence.UNKNOWN
+        })
+    }
+    val price get() = describePricing(phases)
+    val renewal get() = renewalTerms(phases)
+    val hasTrial get() = phases.firstOrNull()?.let { it.priceAmountMicros == 0L && it.recurrence != Recurrence.INFINITE } == true
 }
 @Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -81,10 +89,8 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         finally { busy.value = false }
     }
     private suspend fun verify(token: String): Entitlement = withContext(Dispatchers.IO) {
-        require(BuildConfig.BILLING_API_URL.startsWith("https://")) { "Falta configurar la URL HTTPS del servidor de suscripciones" }
-        val base = URI(BuildConfig.BILLING_API_URL)
-        require(base.userInfo == null && base.host != null)
-        val connection = URI(BuildConfig.BILLING_API_URL.trimEnd('/') + "/v1/purchases/verify").toURL().openConnection() as HttpURLConnection
+        val endpoint = billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
+        val connection = endpoint.toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false; connection.doOutput = true
@@ -97,6 +103,12 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         } finally { connection.disconnect() }
     }
     fun buy(activity: Activity, plan: Plan) {
+        try {
+            billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
+        } catch (e: IllegalArgumentException) {
+            message.value = e.message ?: "El servidor de suscripciones no está configurado"
+            return
+        }
         val details = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(plan.product).setOfferToken(plan.offer.offerToken).build()
         val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(details)).build())
         if (result.responseCode != BillingClient.BillingResponseCode.OK) message.value = "No se pudo abrir la compra: ${result.debugMessage}"

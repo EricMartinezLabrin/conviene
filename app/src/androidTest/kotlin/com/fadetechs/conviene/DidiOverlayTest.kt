@@ -78,6 +78,8 @@ class DidiOverlayTest {
             assertTrue(device.wait(Until.hasObject(secondSelector), 10_000))
             assertTrue(device.hasObject(By.text("$5.41/km  |  $181.38/h")))
             assertTrue(device.hasObject(By.text("Total: 13.4 km · 24 min")))
+            assertVerdictFill(device, firstSelector, Level.MEDIUM)
+            assertVerdictFill(device, secondSelector, Level.HIGH)
             val originalMarker = device.findObject(firstSelector)
             val first = originalMarker.visibleBounds
             val second = device.findObject(secondSelector).visibleBounds
@@ -135,6 +137,36 @@ class DidiOverlayTest {
             assertTrue(detailAfter.top > detailBefore.top + px(30))
             runBlocking { withContext(Dispatchers.Main) { overlay.show(refreshed) } }
             assertEquals(detailAfter, device.findObject(detailSelector).visibleBounds)
+            fun doubleTap(bounds: android.graphics.Rect) {
+                val x = bounds.centerX().toFloat()
+                val y = bounds.centerY().toFloat()
+                repeat(2) {
+                    val down = android.os.SystemClock.uptimeMillis()
+                    for(action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0).apply {
+                            source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        }
+                        instrumentation.uiAutomation.injectInputEvent(event, true)
+                        event.recycle()
+                        android.os.SystemClock.sleep(30)
+                    }
+                }
+            }
+            // A double tap closes detail without invoking any of its financial actions.
+            doubleTap(detailAfter)
+            assertTrue(device.wait(Until.gone(detailSelector), 5000))
+            assertTrue(vm.radar.overlayBounds.value.isEmpty())
+            runBlocking { withContext(Dispatchers.Main) {
+                vm.radar.evaluations.value = values
+                overlay.show(values)
+            } }
+            assertTrue(device.wait(Until.hasObject(firstSelector), 5000))
+            doubleTap(device.findObject(firstSelector).visibleBounds)
+            assertTrue(device.wait(Until.gone(firstSelector), 5000))
+            assertTrue("Double tap must leave other offers visible", device.hasObject(secondSelector))
+            assertFalse("Double tap must not open detail", device.hasObject(detailSelector))
+            assertEquals(listOf(values[1]), vm.radar.evaluations.value)
+            assertEquals(1, vm.radar.overlayBounds.value.size)
             runBlocking { withContext(Dispatchers.Main) { overlay.hide() } }
             runBlocking { withContext(Dispatchers.Main) { overlay.show(moved.take(1)) } }
             assertTrue(device.wait(Until.gone(secondSelector), 5000))

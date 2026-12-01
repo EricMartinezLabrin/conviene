@@ -37,17 +37,30 @@ import javax.inject.Singleton
     private var lastValidAt = 0L
     private var lastCompleteAccessibilityAt = 0L
     private var lastOcrAt = 0L
+    suspend fun permitsScreenReading(platform: Platform? = null) = active.value && prefs.screenReadingConsent.first() &&
+        (platform == null || platform in prefs.config.first().enabled)
     suspend fun process(platform: Platform, nodes: List<ScreenText>, fromOcr: Boolean = false, revision: Long = screenRevision) = processing.withLock {
-        if (!active.value || revision != screenRevision) return@withLock
+        if (!permitsScreenReading(platform) || revision != screenRevision) return@withLock
         val config = prefs.config.first()
         if (platform !in config.enabled) { message.value = "${platform.label}: plataforma deshabilitada en Ajustes"; return@withLock }
         if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
         val detected = parser.parseOffers(platform, config.country, nodes)
         val now = SystemClock.elapsedRealtime()
+        if(platform == Platform.UBER && detected.isEmpty() && parser.isUberIdleScreen(nodes)) {
+            // A confirmed return to the idle map supersedes the display hold and in-flight offer OCR.
+            screenChanged(); tracker.clear(); evaluations.value = emptyList(); lastValidAt = 0L
+            message.value = "Uber: esperando una solicitud de viaje visible"
+            return@withLock
+        }
         if(fromOcr && now - lastCompleteAccessibilityAt < 2000 && detected.isNotEmpty() && detected.all { item -> evaluations.value.any { it.evaluation.offer.signature == item.offer.signature && it.cardBounds == item.cardBounds } }) return@withLock
         val unavailableVisible = parser.hasUnavailableOffer(nodes)
         if(!fromOcr && !unavailableVisible && (now - lastOcrAt < 1500 || now < overlayStableUntil) &&
-            (detected.size < evaluations.value.size || detected.any { it.offer.totalKm == null || it.offer.totalMinutes == null })) return@withLock
+            (detected.size < evaluations.value.size || detected.any {
+                it.offer.totalKm == null || (it.offer.platform != Platform.INDRIVE && it.offer.totalMinutes == null) ||
+                    (it.offer.platform == Platform.INDRIVE &&
+                        ((config.inDrivePayments != PaymentMethod.known && it.offer.paymentMethod == PaymentMethod.UNKNOWN) ||
+                            (config.inDriveServices != ServiceType.known && it.offer.serviceType == ServiceType.UNKNOWN)))
+            })) return@withLock
         if (detected.isEmpty()) {
             message.value = if(fromOcr) "${platform.label}: OCR activo, sin oferta reconocible en esta captura"
                 else "${platform.label}: ${if(nodes.isEmpty()) "sin texto accesible" else "sin oferta reconocible"}. ${if(nativeCaptureAvailable.value) "Lectura visual automática disponible" else if(capturing.value) "OCR autorizado como alternativa" else "Autoriza una sesión OCR en Inicio si hay una oferta visible"}"
@@ -69,6 +82,7 @@ import javax.inject.Singleton
         }
     }
     suspend fun suggestAcceptance(bounds: ScreenBounds?, text: String) {
+        if (!permitsScreenReading()) return
         val rawFare = Regex("\\$\\s*([0-9.,]+)").find(text)?.groupValues?.get(1)
         val fare = rawFare?.let { parser.parseAmount(it, prefs.config.first().country) }
         if(rawFare != null && fare == null) return
@@ -77,9 +91,13 @@ import javax.inject.Singleton
     }
     suspend fun simulate() {
         val config = prefs.config.first(); config.validate()
+        val platform = config.enabled.first()
         val fare = (config.greenKm + config.maintenancePerKm + config.energyPrice.divide(java.math.BigDecimal.valueOf(config.efficiency), java.math.MathContext.DECIMAL128)) * java.math.BigDecimal.TEN
-        evaluations.value = listOf(ScreenEvaluation(Profitability.evaluate(Offer(platform = config.enabled.first(), country = config.country, fare = fare,
-            pickupKm = 1.0, tripKm = 9.0, pickupMinutes = 2.0, tripMinutes = 18.0, simulated = true), config)))
+        evaluations.value = listOf(ScreenEvaluation(Profitability.evaluate(Offer(platform = platform, country = config.country, fare = fare,
+            pickupKm = 1.0, tripKm = 9.0, pickupMinutes = if(platform == Platform.INDRIVE) null else 2.0,
+            tripMinutes = if(platform == Platform.INDRIVE) null else 18.0, simulated = true,
+            paymentMethod = if(platform == Platform.INDRIVE) config.inDrivePayments.first() else PaymentMethod.UNKNOWN,
+            serviceType = if(platform == Platform.INDRIVE) config.inDriveServices.first() else ServiceType.UNKNOWN), config)))
     }
     fun dismiss(id: String) {
         evaluations.value.firstOrNull { it.evaluation.offer.id == id }?.let { dismissed[id] = it.evaluation.offer.signature }
@@ -136,6 +154,9 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         scope.launch {
             while (isActive) {
                 val entitlement = prefs.entitlement.first()
+                if (radar.active.value && !prefs.screenReadingConsent.first()) {
+                    radar.stop("Acepta el aviso de lectura desde Accesibilidad en Inicio"); break
+                }
                 if (radar.active.value && !entitlement.permitsAnalysis(System.currentTimeMillis())) {
                     radar.stop("Conecta para verificar tu suscripción"); break
                 }
@@ -170,6 +191,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                         prefs.config.first().validate()
                         require(Settings.canDrawOverlays(this@RadarService)) { "Falta permiso para mostrar la tarjeta" }
                         if(intent.action == ACTION_START) {
+                            require(prefs.screenReadingConsent.first()) { "Acepta el aviso de lectura desde Accesibilidad en Inicio" }
                             require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa o verifica tu acceso Premium" }
                             require(accessibilityEnabled(this@RadarService)) { "Accesibilidad desactivada; vuelve a conceder el permiso" }
                             radar.clear()

@@ -23,12 +23,31 @@ import javax.inject.Inject
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var captureJob: Job? = null
+    private var startJob: Job? = null
     private val callback = object : MediaProjection.Callback() { override fun onStop() { radar.message.value = "Captura detenida; puedes iniciar otra sesión OCR"; stopSelf() } }
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null || intent.action == "STOP") { stopSelf(); return START_NOT_STICKY }
         startForeground(101, notification(this, "capture", "Conviene: captura OCR autorizada", CaptureService::class.java))
-        if (projection != null) return START_NOT_STICKY
+        if (projection != null || startJob?.isActive == true) return START_NOT_STICKY
+        startJob = scope.launch {
+            try {
+                if (!radar.permitsScreenReading()) {
+                    radar.message.value = "Acepta el aviso de lectura desde Accesibilidad en Inicio"
+                    stopSelf()
+                    return@launch
+                }
+                beginProjection(intent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                radar.message.value = "No se pudo comprobar el consentimiento; vuelve a intentar"
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+    private fun beginProjection(intent: Intent) {
         try {
             @Suppress("DEPRECATION") val data = intent.getParcelableExtra<Intent>("data") ?: throw IllegalArgumentException("Sin autorización")
             projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra("result", Activity.RESULT_CANCELED), data)
@@ -46,7 +65,8 @@ import javax.inject.Inject
                 val pkg = radar.foregroundPackage.value
                 val platform = pkg?.let(Platform::fromPackage)
                 val interactive = getSystemService(PowerManager::class.java).isInteractive
-                if (!radar.active.value || platform == null || !interactive || !overlay.captureReady) continue
+                if (!radar.permitsScreenReading()) { stopSelf(); break }
+                if (platform == null || !interactive || !overlay.captureReady || !radar.permitsScreenReading(platform)) continue
                 val revision = radar.screenRevision
                 val image = if(radar.overlayBounds.value.isEmpty()) reader?.acquireLatestImage() else {
                     // Drain BEFORE hiding: the compositor may emit only one new frame for a static offer.
@@ -70,10 +90,9 @@ import javax.inject.Inject
               }
             }
         } catch (_: Exception) { radar.message.value = "No se pudo iniciar OCR. Autoriza una nueva sesión"; stopSelf() }
-        return START_NOT_STICKY
     }
     override fun onDestroy() {
-        captureJob?.cancel(); display?.release(); reader?.close()
+        startJob?.cancel(); captureJob?.cancel(); display?.release(); reader?.close()
         projection?.unregisterCallback(callback); projection?.stop()
         radar.capturing.value = false; scope.cancel(); super.onDestroy()
     }

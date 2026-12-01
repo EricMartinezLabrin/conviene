@@ -21,11 +21,17 @@ class OfferParser {
     private val uberAction = Regex("\\b(?:me\\s+interesa|aceptar|accept)\\b", RegexOption.IGNORE_CASE)
     private val uberRateSuffix = Regex("^\\s*(?:/|por\\s+)\\s*(?:km|h|hora)\\b", RegexOption.IGNORE_CASE)
     private val uberLeg = Regex("(?:(?<hours>\\d+)\\s*h(?:oras?)?\\s*)?(?<minutes>\\d+)\\s*min(?:utos|s)?\\s*\\(?\\s*(?<distance>\\d+(?:[.,]\\d+)?)\\s*(?<unit>km|metros|mts|m)\\b\\s*\\)?", RegexOption.IGNORE_CASE)
+    private val uberIdle = Regex("\\best[aá]s\\s+conectado\\b", RegexOption.IGNORE_CASE)
     fun hasUnavailableOffer(nodes: List<ScreenText>) = nodes.any { unavailable.containsMatchIn(it.text) }
+    fun isUberIdleScreen(nodes: List<ScreenText>) = nodes.any { uberIdle.containsMatchIn(it.text) } &&
+        nodes.none { uberHeader.containsMatchIn(it.text) || uberAction.containsMatchIn(it.text) }
 
     fun parse(platform: Platform, country: Country, nodes: List<ScreenText>): Offer? = parseOffers(platform, country, nodes).singleOrNull()?.offer
 
     fun parseOffers(platform: Platform, country: Country, nodes: List<ScreenText>): List<ScreenOffer> {
+        if(platform == Platform.INDRIVE && country == Country.MX && InDriveParser.recognizes(nodes)) {
+            return InDriveParser.parse(screenRows(InDriveParser.prepare(nodes))) { parseAmount(it, Country.MX) }
+        }
         if(platform == Platform.UBER && country == Country.MX && nodes.any { uberHeader.containsMatchIn(it.text) }) {
             return parseUberMexico(nodes)
         }
@@ -138,7 +144,9 @@ class OfferParser {
             Platform.DIDI -> listOf("aceptar", "confirmar", "solicitud")
             Platform.INDRIVE -> listOf("aceptar", "ofertar", "contraoferta")
         }
-        if (lines.none { text -> triggers.any { text.contains(it, true) } }) return null
+        val actionable = if(platform == Platform.UBER) lines.any { uberAction.containsMatchIn(it) }
+            else lines.any { text -> triggers.any { text.contains(it, true) } }
+        if (!actionable) return null
         if (lines.any { unavailable.containsMatchIn(it) }) return null
         val card = lines.joinToString(" ").replace(Regex("\\s+"), " ")
         if(platform == Platform.DIDI && country == Country.MX &&
@@ -162,6 +170,8 @@ class OfferParser {
         }
         val pickup = segments.singleOrNull { it.pickup }
         val trip = segments.filterNot { it.pickup }.singleOrNull()
+        // Outside the explicit UberX card layout, map incentives and ETA bubbles are not offers.
+        if(platform == Platform.UBER && (pickup?.km == null || pickup.minutes == null || trip?.km == null || trip.minutes == null)) return null
         if (segments.isEmpty()) return null
         return Offer(platform = platform, country = country, fare = candidates.single(),
             pickupKm = pickup?.km, pickupMinutes = pickup?.minutes, tripKm = trip?.km, tripMinutes = trip?.minutes)

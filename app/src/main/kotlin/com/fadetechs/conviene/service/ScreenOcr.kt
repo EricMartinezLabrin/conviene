@@ -22,7 +22,7 @@ import javax.inject.Singleton
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val processing = Mutex()
     suspend fun read(bitmap: Bitmap, platform: Platform, revision: Long, overlays: List<ScreenBounds>, source: String) = processing.withLock {
-        if(!radar.active.value || radar.screenRevision != revision) return@withLock
+        if(!radar.permitsScreenReading(platform) || radar.screenRevision != revision) return@withLock
         radar.ocrStatus.value = "$source: leyendo imagen ${bitmap.width}×${bitmap.height}"
         // Complete the native task before the caller recycles the bitmap, even on service shutdown.
         val result = withContext(NonCancellable + Dispatchers.Default) {
@@ -32,9 +32,10 @@ import javax.inject.Singleton
             recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
         }
         if(!radar.active.value || radar.screenRevision != revision || radar.foregroundPackage.value != platform.packageName) return@withLock
-        val lines = result.textBlocks.flatMap { it.lines }.map { line ->
+        val textLines = result.textBlocks.flatMap { it.lines }.map { line ->
             ScreenText(line.text, line.boundingBox?.top ?: 0, line.boundingBox?.left ?: 0, right = line.boundingBox?.right, bottom = line.boundingBox?.bottom)
         }
+        val lines = if(platform == Platform.INDRIVE) textLines + withContext(Dispatchers.Default) { InDrivePaymentReader.evidence(bitmap, textLines) } else textLines
         radar.ocrStatus.value = "$source: ${lines.size} líneas leídas"
         if(BuildConfig.DEBUG) Log.d("ConvieneReader", "$source platform=${platform.name} lines=${lines.size} revision=$revision")
         radar.process(platform, lines, fromOcr = true, revision = revision)

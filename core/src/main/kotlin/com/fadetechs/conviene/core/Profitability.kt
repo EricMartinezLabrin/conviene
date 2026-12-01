@@ -6,37 +6,47 @@ import java.math.MathContext
 object Profitability {
     fun evaluate(offer: Offer, config: DriverConfig): Evaluation {
         config.validate()
+        if(offer.country != config.country || offer.fare <= BigDecimal.ZERO) return Evaluation(offer, config, Level.UNKNOWN, ratedOnOfferedPayment = true)
         val km = offer.totalKm
         val min = offer.totalMinutes
-        if (offer.country != config.country || offer.fare <= BigDecimal.ZERO ||
-            km == null || min == null || !km.isFinite() || !min.isFinite() || km <= 0 || min <= 0 ||
+        val distanceOnly = offer.platform == Platform.INDRIVE && min == null
+        val reasons = if(offer.platform == Platform.INDRIVE) buildList {
+            if(offer.paymentMethod != PaymentMethod.UNKNOWN && offer.paymentMethod !in config.inDrivePayments) add(EvaluationReason.PAYMENT_MISMATCH)
+            if(offer.serviceType != ServiceType.UNKNOWN && offer.serviceType !in config.inDriveServices) add(EvaluationReason.SERVICE_MISMATCH)
+            if(offer.paymentMethod == PaymentMethod.UNKNOWN && config.inDrivePayments != PaymentMethod.known) add(EvaluationReason.PAYMENT_UNKNOWN)
+            if(offer.serviceType == ServiceType.UNKNOWN && config.inDriveServices != ServiceType.known) add(EvaluationReason.SERVICE_UNKNOWN)
+        } else emptyList()
+        val rejected = reasons.any { it == EvaluationReason.PAYMENT_MISMATCH || it == EvaluationReason.SERVICE_MISMATCH }
+        if (km == null || !km.isFinite() || km <= 0 || (!distanceOnly && (min == null || !min.isFinite() || min <= 0)) ||
             listOfNotNull(offer.pickupKm, offer.tripKm, offer.pickupMinutes, offer.tripMinutes).any { !it.isFinite() || it < 0 })
-            return Evaluation(offer, config, Level.UNKNOWN, ratedOnOfferedPayment = true)
+            return Evaluation(offer, config, if(rejected) Level.LOW else Level.UNKNOWN, ratedOnOfferedPayment = true, reasons = reasons)
         val income = offer.fare * (BigDecimal.ONE - (config.commissions[offer.platform] ?: BigDecimal.ZERO))
         val distance = BigDecimal.valueOf(km)
         val energy = distance.divide(BigDecimal.valueOf(config.efficiency), MathContext.DECIMAL128) * config.energyPrice
         val maintenance = distance * config.maintenancePerKm
         val net = income - energy - maintenance
         val perKm = net.divide(distance, MathContext.DECIMAL128)
-        val perHour = net.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(min), MathContext.DECIMAL128)
+        val perHour = min?.let { net.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(it), MathContext.DECIMAL128) }
         val offeredKm = offer.fare.divide(distance, MathContext.DECIMAL128)
-        val offeredHour = offer.fare.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(min), MathContext.DECIMAL128)
+        val offeredHour = min?.let { offer.fare.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(it), MathContext.DECIMAL128) }
         val level = when {
-            offeredKm >= config.greenKm && offeredHour >= config.greenHour && offer.pickupKm!! <= config.maxPickupKm -> Level.HIGH
-            offeredKm >= config.yellowKm && offeredHour >= config.yellowHour -> Level.MEDIUM
+            rejected -> Level.LOW
+            reasons.isNotEmpty() -> Level.UNKNOWN
+            offeredKm >= config.greenKm && (distanceOnly || offeredHour!! >= config.greenHour) && offer.pickupKm!! <= config.maxPickupKm -> Level.HIGH
+            offeredKm >= config.yellowKm && (distanceOnly || offeredHour!! >= config.yellowHour) -> Level.MEDIUM
             else -> Level.LOW
         }
-        return Evaluation(offer, config, level, income, energy, maintenance, net, perKm, perHour, ratedOnOfferedPayment = true)
+        return Evaluation(offer, config, level, income, energy, maintenance, net, perKm, perHour, ratedOnOfferedPayment = true, reasons = reasons)
     }
 }
 
 data class FinancialSummary(
     val income: BigDecimal, val estimatedCosts: BigDecimal, val expenses: BigDecimal,
     val estimatedNet: BigDecimal, val cashNet: BigDecimal, val totalKm: Double,
-    val totalMinutes: Double, val completedTrips: Int
+    val totalMinutes: Double, val completedTrips: Int, val completeDurations: Boolean = true
 ) {
     val perKm get() = if (totalKm > 0) estimatedNet.divide(BigDecimal.valueOf(totalKm), MathContext.DECIMAL128) else null
-    val perHour get() = if (totalMinutes > 0) estimatedNet.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
+    val perHour get() = if (completeDurations && totalMinutes > 0) estimatedNet.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
 }
 object Finance {
     fun summarize(trips: List<Trip>, expenses: List<Expense>, extras: List<ExtraIncome>): FinancialSummary {
@@ -45,7 +55,8 @@ object Finance {
         val costs = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) }
         val spent = expenses.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
         return FinancialSummary(income, costs, spent, income - costs, income - spent,
-            completed.sumOf { it.evaluation.offer.totalKm ?: 0.0 }, completed.sumOf { it.evaluation.offer.totalMinutes ?: 0.0 }, completed.size)
+            completed.sumOf { it.evaluation.offer.totalKm ?: 0.0 }, completed.sumOf { it.evaluation.offer.totalMinutes ?: 0.0 }, completed.size,
+            completed.all { it.evaluation.offer.totalMinutes != null })
     }
 }
 

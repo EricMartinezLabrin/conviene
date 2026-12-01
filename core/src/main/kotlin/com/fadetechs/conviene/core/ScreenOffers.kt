@@ -28,7 +28,9 @@ class ScreenOfferTracker {
         current.indices.forEach { index -> match(index) { old, new -> old.signature == new.signature } }
         current.indices.filterNot { it in matches }.forEach { index ->
             match(index) { old, new -> old.platform == new.platform && old.country == new.country &&
-                old.pickupKm == new.pickupKm && old.tripKm == new.tripKm && old.pickupMinutes == new.pickupMinutes && old.tripMinutes == new.tripMinutes }
+                old.pickupKm == new.pickupKm && old.tripKm == new.tripKm && old.pickupMinutes == new.pickupMinutes && old.tripMinutes == new.tripMinutes &&
+                (old.paymentMethod == new.paymentMethod || old.paymentMethod == PaymentMethod.UNKNOWN || new.paymentMethod == PaymentMethod.UNKNOWN) &&
+                (old.serviceType == new.serviceType || old.serviceType == ServiceType.UNKNOWN || new.serviceType == ServiceType.UNKNOWN) }
         }
         return current.mapIndexed { index, item ->
             matches[index]?.let { old -> item.copy(offer = item.offer.copy(id = previous[old].offer.id, timestamp = previous[old].offer.timestamp)) } ?: item

@@ -13,11 +13,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.*
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.fadetechs.conviene.service.CaptureService
 import com.fadetechs.conviene.ui.*
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -32,23 +34,43 @@ import dagger.hilt.android.AndroidEntryPoint
         super.onCreate(savedInstanceState)
         model.editTripId.value = intent.getStringExtra("edit_trip")
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xff38bdf8), onPrimary = Color(0xff0b0f14), primaryContainer = Color(0xff0c4a6e), onPrimaryContainer = Color(0xfff8fafc),
-                background = Color(0xff0b0f14), surface = Color(0xff151c24), surfaceContainer = Color(0xff151c24), surfaceContainerHigh = Color(0xff1e2733),
-                surfaceVariant = Color(0xff1e2733), onSurface = Color(0xfff8fafc), onSurfaceVariant = Color(0xff94a3b8),
-                secondary = Color(0xff10b981), secondaryContainer = Color(0xff064e3b), onSecondaryContainer = Color(0xfff8fafc))) {
+            var disclosure by rememberSaveable { mutableStateOf<ScreenReadingPermission?>(null) }
+            val consentScope = rememberCoroutineScope()
+            ConvieneTheme {
                 ConvieneUI(model, this,
                     requestOverlay = { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
-                    requestAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    requestAccessibility = { disclosure = ScreenReadingPermission.ACCESSIBILITY },
                     requestNotifications = { if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     requestLocation = { location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                     startCapture = {
-                        if (model.radar.active.value) {
-                            val manager = getSystemService(MediaProjectionManager::class.java)
-                            capture.launch(if(Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else manager.createScreenCaptureIntent())
-                        }
+                        if (model.radar.active.value) disclosure = ScreenReadingPermission.SCREEN_CAPTURE
                         else model.error.value = "Inicia el detector antes de autorizar OCR"
                     })
+                disclosure?.let { permission ->
+                    ScreenReadingDisclosure(permission,
+                        onDecline = { disclosure = null },
+                        onAccept = {
+                            disclosure = null
+                            when (permission) {
+                                ScreenReadingPermission.ACCESSIBILITY -> consentScope.launch {
+                                    try {
+                                        model.prefs.setScreenReadingConsent(true)
+                                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        model.error.value = "No se pudo guardar tu consentimiento; vuelve a intentar desde Accesibilidad"
+                                    }
+                                }
+                                ScreenReadingPermission.SCREEN_CAPTURE -> {
+                                    if (model.radar.active.value) {
+                                        val manager = getSystemService(MediaProjectionManager::class.java)
+                                        capture.launch(if(Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else manager.createScreenCaptureIntent())
+                                    } else model.error.value = "Inicia el detector antes de autorizar OCR"
+                                }
+                            }
+                        })
+                }
             }
         }
     }

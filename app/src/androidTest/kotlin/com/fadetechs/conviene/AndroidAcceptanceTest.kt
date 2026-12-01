@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class AndroidAcceptanceTest {
@@ -27,10 +28,29 @@ class AndroidAcceptanceTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }.trim()
     }
     @Test fun opensConfigurationAndPremiumWithoutSubscription() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        fun screenshot(name: String) {
+            compose.waitForIdle()
+            device.takeScreenshot(File(context.getExternalFilesDir(null), "design-$name.png"))
+        }
+        compose.onNodeWithTag("nav_home").performClick()
+        screenshot("home")
+        compose.onNodeWithText("Revisar").performScrollTo().performClick()
+        compose.onNode(hasText("Overlay:", substring = true)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("nav_history").performClick()
+        compose.onNode(hasText("Finanzas ·", substring = true)).assertIsDisplayed()
+        screenshot("finances")
+        compose.onNodeWithTag("nav_parking").performClick()
+        compose.onNodeWithText("¿Dónde estacioné?").assertIsDisplayed()
+        screenshot("parking")
         compose.onNodeWithTag("nav_settings").performClick()
         compose.onNodeWithText("Vehículo y reglas").assertIsDisplayed()
+        screenshot("settings")
+        compose.onNodeWithText("Guardar configuración").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nav_premium").performClick()
         compose.onNodeWithText("Conviene Premium").assertIsDisplayed()
+        screenshot("premium")
     }
     @Test fun roomKeepsOfferAndTripAndDoesNotDoubleDeduct() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -61,20 +81,28 @@ class AndroidAcceptanceTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
         }
         val config = DriverConfig(energyPrice = decimal("20"), efficiency = 10.0, maintenancePerKm = decimal("1"), greenKm = decimal("6"), greenHour = decimal("180"), yellowKm = decimal("4"), yellowHour = decimal("100"), dailyGoal = decimal("1000"), configured = true, overlaySeconds = 30)
-        runBlocking { Preferences(ApplicationProvider.getApplicationContext()).saveConfig(config) }
-        compose.onNodeWithTag("nav_home").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Simular oferta sin suscripción").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Simular oferta sin suscripción").performScrollTo().performClick()
-        val device = UiDevice.getInstance(instrumentation)
-        assertTrue("Native overlay did not appear", device.wait(Until.hasObject(By.textContains("PRUEBA ·")), 10_000))
-        device.findObject(By.text("Detalle")).click()
-        assertTrue(device.wait(Until.hasObject(By.textContains("Mantenimiento:")), 5000))
-        device.findObject(By.text("Cerrar")).click()
-        assertTrue(device.wait(Until.gone(By.textContains("PRUEBA ·")), 5000))
+        val prefs = Preferences(ApplicationProvider.getApplicationContext())
+        val previousConsent = runBlocking { prefs.screenReadingConsent.first() }
+        // Simulation must keep working when screen-reading consent was declined or withdrawn.
+        runBlocking { prefs.saveConfig(config); prefs.setScreenReadingConsent(false) }
+        try {
+            compose.onNodeWithTag("nav_home").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Simular oferta sin suscripción").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Simular oferta sin suscripción").performScrollTo().performClick()
+            val device = UiDevice.getInstance(instrumentation)
+            assertTrue("Native overlay did not appear", device.wait(Until.hasObject(By.textContains("PRUEBA ·")), 10_000))
+            device.findObject(By.text("Detalle")).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Mantenimiento:")), 5000))
+            device.findObject(By.text("Cerrar")).click()
+            assertTrue(device.wait(Until.gone(By.textContains("PRUEBA ·")), 5000))
+        } finally {
+            runBlocking { prefs.setScreenReadingConsent(previousConsent) }
+        }
     }
     @Test fun detectorNotificationFollowsStopAndPreservesCause() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val prefs = Preferences(context)
+        val previousConsent = runBlocking { prefs.screenReadingConsent.first() }
         val previousServices = shell("settings get secure enabled_accessibility_services")
         val previousEnabled = shell("settings get secure accessibility_enabled")
         val component = "com.fadetechs.conviene/com.fadetechs.conviene.service.OfferAccessibilityService"
@@ -86,13 +114,20 @@ class AndroidAcceptanceTest {
             shell("settings put secure enabled_accessibility_services $component")
             shell("settings put secure accessibility_enabled 1")
             val config = DriverConfig(energyPrice = decimal("20"), efficiency = 10.0, maintenancePerKm = decimal("1"), greenKm = decimal("6"), greenHour = decimal("180"), yellowKm = decimal("4"), yellowHour = decimal("100"), dailyGoal = decimal("1000"), configured = true)
-            runBlocking { prefs.saveConfig(config); prefs.setDevelopmentAccess(true) }
+            runBlocking { prefs.saveConfig(config); prefs.setDevelopmentAccess(true); prefs.setScreenReadingConsent(false) }
             compose.waitUntil(5000) { vm.config.value.configured }
             compose.waitUntil(5000) {
                 compose.onAllNodes(hasTestTag("radar_control") and isEnabled()).fetchSemanticsNodes().size == 1
             }
             val manager = context.getSystemService(android.app.NotificationManager::class.java)
             fun radarTitle() = manager.activeNotifications.firstOrNull { it.id == RadarService.NOTIFICATION_ID }?.notification?.extras?.getString(android.app.Notification.EXTRA_TITLE)
+            // A permission enabled directly in Android settings does not replace in-app consent.
+            compose.onNodeWithTag("radar_control").performScrollTo().performClick()
+            compose.waitUntil(5_000) { vm.error.value?.contains("acepta el aviso") == true }
+            assertFalse(vm.radar.active.value)
+            assertNull(radarTitle())
+            compose.onNodeWithText("Entendido").performClick()
+            runBlocking { prefs.setScreenReadingConsent(true) }
             compose.onNodeWithTag("radar_control").performScrollTo().performClick()
             try {
                 compose.waitUntil(10_000) { vm.radar.active.value && radarTitle() == "Conviene: detector activo" }
@@ -118,7 +153,7 @@ class AndroidAcceptanceTest {
             compose.waitUntil(5000) { !vm.radar.active.value && radarTitle() == null }
         } finally {
             compose.runOnUiThread { vm.stopRadar() }
-            runBlocking { prefs.setDevelopmentAccess(false) }
+            runBlocking { prefs.setDevelopmentAccess(false); prefs.setScreenReadingConsent(previousConsent) }
             shell(if(previousServices == "null") "settings delete secure enabled_accessibility_services" else "settings put secure enabled_accessibility_services $previousServices")
             shell(if(previousEnabled == "null") "settings delete secure accessibility_enabled" else "settings put secure accessibility_enabled $previousEnabled")
         }

@@ -50,6 +50,17 @@ import javax.inject.Singleton
         views.toList().forEach { runCatching { wm.removeView(it) } }; views.clear(); badges.clear(); detail = null
         dragging = false; radar.overlayStableUntil = 0L; radar.overlayBounds.value = emptyList()
     }
+    private fun dismiss(id: String) {
+        radar.dismiss(id)
+        if(detail?.offer?.id == id) hide()
+        else {
+            badges.remove(id)?.box?.let { box ->
+                runCatching { wm.removeView(box) }; views.remove(box)
+            }
+            updateBounds()
+            if(views.isEmpty()) radar.overlayStableUntil = 0L
+        }
+    }
     private fun updateBounds() {
         radar.overlayBounds.value = views.filter { it.isAttachedToWindow && it.width > 0 && it.height > 0 }.map { current ->
             val position = IntArray(2); current.getLocationOnScreen(position)
@@ -78,12 +89,16 @@ import javax.inject.Singleton
         }
     }
     private fun panelBackground(level: Level, density: Float) = android.graphics.drawable.GradientDrawable().apply {
-        setColor(0xd9111820.toInt()); cornerRadius = 14 * density // 85% opaque background; text stays solid.
+        setColor(when(level) {
+            Level.HIGH -> 0xe605603a; Level.MEDIUM -> 0xe6facc15; Level.LOW -> 0xe6b42318; Level.UNKNOWN -> 0xe6334155
+        }.toInt()); cornerRadius = 14 * density
         setStroke((3 * density).toInt(), when(level) {
             Level.HIGH -> 0xff34d399; Level.MEDIUM -> 0xfffbbf24; Level.LOW -> 0xfff87171; Level.UNKNOWN -> 0xff94a3b8
         }.toInt())
     }
-    private fun total(value: Evaluation) = "Total: ${value.offer.totalKm?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} km · ${value.offer.totalMinutes?.let { "%.0f".format(java.util.Locale.US, it) } ?: "—"} min"
+    private fun foreground(level: Level) = if(level == Level.MEDIUM) 0xff201a08.toInt() else 0xfffffce1.toInt()
+    private fun total(value: Evaluation) = "Total: ${value.offer.totalKm?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"} km" +
+        if(value.distanceOnly) "" else " · ${value.offer.totalMinutes?.let { "%.0f".format(java.util.Locale.US, it) } ?: "—"} min"
     private fun showBadge(value: Evaluation, card: ScreenBounds) {
         val metrics = realScreenMetrics(context)
         fun dp(v: Int) = (v * metrics.density).toInt()
@@ -110,7 +125,7 @@ import javax.inject.Singleton
         }
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10)); background = panelBackground(value.level, metrics.density)
+            setPadding(dp(12), dp(if(value.offer.platform == Platform.INDRIVE) 6 else 10), dp(12), dp(if(value.offer.platform == Platform.INDRIVE) 6 else 10)); background = panelBackground(value.level, metrics.density)
             contentDescription = "Evaluación de oferta ${value.offer.fare.money(value.offer.country).toPlainString()}"
         }
         renderBadge(box, value)
@@ -127,7 +142,7 @@ import javax.inject.Singleton
             y = (card.top + minOf(dp(48), card.height / 4)).coerceIn(minY, maxY)
         }
         box.setOnClickListener { scope.launch { showDetail(badges[value.offer.id]?.value ?: value) } }
-        makeDraggable(box, box, params) { badges[value.offer.id]?.moved = true }
+        makeDraggable(box, box, params, value.offer.id) { badges[value.offer.id]?.moved = true }
         try {
             attach(box, params); badges[value.offer.id] = Badge(value, card, box, params); holdStill()
         } catch (_: Exception) { radar.stop("No se pudo mostrar el marcador; revisa el permiso del overlay") }
@@ -136,13 +151,21 @@ import javax.inject.Singleton
         box.removeAllViews()
         box.background = panelBackground(value.level, context.resources.displayMetrics.density)
         box.contentDescription = "Evaluación de oferta ${value.offer.fare.money(value.offer.country).toPlainString()}"
-        fun label(text: String, size: Float) = TextView(context).apply { this.text = text; textSize = size; setTextColor(android.graphics.Color.WHITE) }
-        box.addView(label("${value.level.label()} · $${value.offer.fare.money(value.offer.country).toPlainString()}", 20f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        fun label(text: String, size: Float) = TextView(context).apply { this.text = text; textSize = size; setTextColor(foreground(value.level)) }
+        val inDrive = value.offer.platform == Platform.INDRIVE
+        box.addView(label("${value.level.label()} · $${value.offer.fare.money(value.offer.country).toPlainString()}", if(inDrive) 18f else 20f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
         val km = value.offeredPerKm?.money(value.offer.country)?.toPlainString() ?: "—"
         val hour = value.offeredPerHour?.money(value.offer.country)?.toPlainString() ?: "—"
-        box.addView(label("$$km/km  |  $$hour/h", 22f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
-        box.addView(label(total(value), 18f))
-        box.addView(label("Recogida + trayecto · ${value.offer.country.currency} · Arrastra para mover", 12f))
+        val distance = value.offer.totalKm?.let { "%.1f".format(java.util.Locale.US, it) } ?: "—"
+        box.addView(label(if(value.distanceOnly) "$$km/km  |  $distance km" else "$$km/km  |  $$hour/h", 22f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        if(inDrive) {
+            box.addView(label("${value.offer.paymentMethod.label} · ${value.offer.serviceType.label}", 12f))
+            value.reasons.forEach { box.addView(label(it.description, 12f)) }
+            box.addView(label("inDrive · Sin tiempo disponible", 12f))
+        } else {
+            box.addView(label(total(value), 18f))
+            box.addView(label("Recogida + trayecto · ${value.offer.country.currency} · Arrastra para mover", 12f))
+        }
     }
     private suspend fun showDetail(value: Evaluation) {
         hide()
@@ -159,14 +182,18 @@ import javax.inject.Singleton
             y = config.overlayY.coerceIn(0, (metrics.heightPixels - dp(220)).coerceAtLeast(0))
         }
         fun amount(v: java.math.BigDecimal?) = v?.money(value.offer.country)?.toPlainString() ?: "—"
-        fun text(content: String, size: Float = 14f) = TextView(context).apply { text = content; textSize = size; setTextColor(android.graphics.Color.WHITE); setPadding(0, dp(3), 0, dp(3)) }
+        fun text(content: String, size: Float = 14f) = TextView(context).apply { text = content; textSize = size; setTextColor(foreground(value.level)); setPadding(0, dp(3), 0, dp(3)) }
         val title = text("${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()} · ${value.offer.platform.label}   ↕", 22f)
         box.addView(title)
-        box.addView(text("$${amount(value.offeredPerKm)}/km | $${amount(value.offeredPerHour)}/h", 26f))
+        box.addView(text(if(value.distanceOnly) "$${amount(value.offeredPerKm)}/km" else "$${amount(value.offeredPerKm)}/km | $${amount(value.offeredPerHour)}/h", 26f))
         box.addView(text("Pago ofrecido: $${amount(value.offer.fare)} ${value.offer.country.currency}", 18f))
         box.addView(text(total(value), 22f))
         box.addView(text("${value.offer.country.currency} · Neta estimada: ${amount(value.net)}"))
-        box.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km / ${value.offer.pickupMinutes ?: "—"} min\nTrayecto: ${value.offer.tripKm ?: "—"} km / ${value.offer.tripMinutes ?: "—"} min"))
+        if(value.offer.platform == Platform.INDRIVE) {
+            box.addView(text("${value.offer.paymentMethod.label} · ${value.offer.serviceType.label}"))
+            value.reasons.forEach { box.addView(text(it.description, 18f)) }
+            box.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km · Trayecto: ${value.offer.tripKm ?: "—"} km\ninDrive no muestra tiempo: evaluación por kilómetro."))
+        } else box.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km / ${value.offer.pickupMinutes ?: "—"} min\nTrayecto: ${value.offer.tripKm ?: "—"} km / ${value.offer.tripMinutes ?: "—"} min"))
         val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         details.addView(text("Ingreso: ${amount(value.income)} · Energía: ${amount(value.energyCost)}\nMantenimiento: ${amount(value.maintenanceCost)}"))
         if (!value.offer.simulated) details.addView(Button(context).apply {
@@ -187,16 +214,38 @@ import javax.inject.Singleton
         box.addView(details)
         val actions = LinearLayout(context)
         actions.addView(Button(context).apply { text = "Detalle"; setOnClickListener { details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE } }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        actions.addView(Button(context).apply { text = "Cerrar"; setOnClickListener { radar.dismiss(value.offer.id); hide() } }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        actions.addView(Button(context).apply { text = "Cerrar"; setOnClickListener { dismiss(value.offer.id) } }, LinearLayout.LayoutParams(0, dp(44), 1f))
         box.addView(actions)
         title.contentDescription = "Arrastra para mover la tarjeta"
-        makeDraggable(title, box, params) { scope.launch { prefs.savePosition(params.x, params.y) } }
+        makeDraggable(box, box, params, value.offer.id) { scope.launch { prefs.savePosition(params.x, params.y) } }
         try { attach(box, params); detail = value; holdStill() } catch (_: Exception) { radar.stop("No se pudo mostrar el overlay; revisa su permiso") }
     }
-    private fun makeDraggable(handle: View, box: View, params: WindowManager.LayoutParams, moved: () -> Unit) {
+    private fun makeDraggable(handle: View, box: View, params: WindowManager.LayoutParams, offerId: String, moved: () -> Unit) {
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var movedEnough = false
         val slop = ViewConfiguration.get(context).scaledTouchSlop
+        val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if(handle.isAttachedToWindow) handle.performClick()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent) = true
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                if(e.actionMasked == MotionEvent.ACTION_UP && handle.isAttachedToWindow) dismiss(offerId)
+                return true
+            }
+        })
         handle.setOnTouchListener { view, event ->
+            if(event.actionMasked == MotionEvent.ACTION_MOVE && !movedEnough &&
+                (kotlin.math.abs(event.rawX - downX) > slop || kotlin.math.abs(event.rawY - downY) > slop)) {
+                movedEnough = true
+                MotionEvent.obtain(event).also { cancel ->
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    gestures.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+            }
+            if(!movedEnough || event.actionMasked == MotionEvent.ACTION_DOWN) gestures.onTouchEvent(event)
             when(event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     dragging = true; movedEnough = false
@@ -213,7 +262,7 @@ import javax.inject.Singleton
                 }
                 android.view.MotionEvent.ACTION_UP -> {
                     dragging = false; holdStill()
-                    if(movedEnough) moved() else view.performClick()
+                    if(movedEnough) moved()
                     true
                 }
                 android.view.MotionEvent.ACTION_CANCEL -> { dragging = false; holdStill(); if(movedEnough) moved(); true }

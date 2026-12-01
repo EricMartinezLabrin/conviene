@@ -1,5 +1,73 @@
 # Validación y evidencia pendiente
 
+## Integración selectiva con main · 30 de noviembre de 2026
+
+Se combinaron los cambios de publicación de `origin/main` (`1fe189b`) con las funcionalidades locales, sin reemplazar el árbol de trabajo por la versión remota ni crear un commit. Se conservaron el tema de DESIGN.md, el panel plegable de permisos y los botones propios. Se incorporaron consentimiento versionado y revocable, controles de lectura, privacidad, condiciones de suscripción, validación de configuración release y CI. Las pruebas nuevas abren «Revisar» cuando corresponde; la prueba OCR de inDrive concede y restaura su consentimiento.
+
+Los hashes de parsers, modelos, cálculos, seguimiento de ofertas, reconocimiento del efectivo inDrive, tema y `OverlayController` coinciden con la copia local anterior a integrar. Radar conserva el descarte del mapa Uber conectado y la simulación inDrive sin inventar minutos. El consentimiento se añade a las puertas de entrada existentes, sin modificar los adaptadores de plataforma.
+
+Resultados de esta combinación:
+
+- **50 pruebas core, 4 server y 19 app JVM aprobadas**. Servidor probado con Google simulado; sin operaciones persistentes de base de datos.
+- **17 pruebas Android aprobadas**, Android 16 en el emulador aislado `emulator-5560`: navegación/diseño, simulación, notificación del radar, contabilidad, OCR DiDi/Uber/inDrive, preferencias, colores, arrastre, doble toque, aceptación/rechazo/retirada del consentimiento y descarte de plataformas deshabilitadas. Registro: `integration-device-tests.log`, `OK (17 tests)`.
+- APK debug y APK de pruebas generados; Lint: **0 errores, 22 avisos**. Registro: `integration-sandbox-build.log`, `BUILD SUCCESSFUL`. Se utilizó Gradle offline con las dependencias ya almacenadas.
+
+Al actualizar, se requiere aceptar una vez el aviso desde **Inicio → Permisos y lectura → Revisar → Accesibilidad**; un permiso del sistema previo no equivale a ese consentimiento. La simulación no lo requiere. Siguen pendientes la publicación de la política, configuración y declaraciones reales en Play Console, compras reales y verificación en el teléfono físico. La evidencia histórica de otras ramas que aparece debajo no sustituye estos resultados.
+
+## Evidencia previa de la rama remota
+
+Los resultados siguientes pertenecen a la revisión independiente antes de combinarla con las funciones locales; no son resultados de la integración actual.
+
+## Revisión para publicación — 30 de noviembre de 2026
+
+Mac mini (macOS 15.3.1, arm64), JDK 17.0.20, AGP 8.10.1, SDK 36. Instrumentadas en un emulador **dedicado** `conviene_test`
+(Pixel 7, Android 16 / API 36, Google APIs, sin Play Store), seleccionado con `ANDROID_SERIAL=emulator-5580`.
+No se usó ningún teléfono físico ni el emulador de otro proyecto. Registros fuera del repositorio.
+
+| Comprobación | Rama del PR #1 (`7f5e99e`) | Esta rama |
+| --- | --- | --- |
+| Motor (`:core:test`) | 36/36 | 36/36 |
+| Servidor (`:server:test`, Google simulado) | 4/4 | 4/4 |
+| App JVM (`:app:testDebugUnitTest`) | 8/8 | 12/12 (+4 precios legibles) |
+| Android Lint | 0 errores, 34 avisos | 0 errores, 37 avisos |
+| Instrumentadas en `conviene_test` | 11/11 | 15/15 |
+
+Las instrumentadas nuevas cubren: plataforma deshabilitada no se analiza ni se guarda (con control positivo al habilitarla),
+consentimiento ausente o retirado bloquea la lectura, retirada del consentimiento desde Inicio detiene el radar,
+enlace o aviso de política de privacidad en Ajustes y Premium, y simulación funcionando con el consentimiento rechazado.
+Todas usan datos sintéticos: **no validan ofertas reales ni compatibilidad con Uber, DiDi o inDrive**.
+
+Páginas de 16 KB: las `.so` de 64 bits incluidas (ML Kit OCR 17.0.0 común, androidx graphics-path, DataStore) tienen
+segmentos `LOAD` alineados a `0x4000`; el APK debug pasa `zipalign -c -P 16`. El AAB release declara `PAGE_ALIGNMENT_16K`; los cuatro APK por ABI generados con bundletool 1.18.0 pasan `zipalign -c -P 16` y sus `.so` de 64 bits mantienen `0x4000`. Falta la comprobación en Play Console con el AAB firmado.
+
+Servidor: `docker build -f server/Dockerfile .` correcto (imagen local arm64 de 493 MB, usuario no root uid 10001). Sin variables de entorno se detiene con «Missing environment variable: JDBC_URL». No se ejecutó con base de datos ni credenciales de Google; el despliegue real debe construir para la arquitectura del servidor.
+
+Compras: **no probadas**. No existe app en Play Console, productos, servidor desplegado ni URL de privacidad.
+Acceso dev: además de `AccessPolicyTest`, se activó Premium de desarrollo en el APK debug y se instaló encima el APK release (firmado solo para prueba local con la clave debug estándar, conservando datos). Release no mostró el panel de desarrollo y el estado quedó «Pendiente de verificar»; Inicio pidió activar la prueba. Release sin `-PbillingApiUrl` o `-PprivacyPolicyUrl` HTTPS falla en `checkReleaseConfiguration`; el binario de inspección se generó con `-PskipReleaseChecks=true` y no es subible.
+
+### Correcciones tras la revisión independiente — 30 de noviembre de 2026
+
+- **Retirada del consentimiento:** el radar, la captura y el servicio se detienen antes de cualquier operación suspendible;
+  después se guarda la retirada. Si el guardado falla, se informa y nada se reinicia. `ScreenReadingWithdrawalTest`
+  (4 JVM): orden detener → guardar, fallo de escritura `IOException` informado, operación cancelada que igualmente
+  detiene y escritura que no se interrumpe una vez iniciada.
+- **Condiciones de suscripción:** se conservan `billingCycleCount` y `recurrenceMode`. Fases finitas («MXN 49.00 cada mes
+  durante 3 meses, luego MXN 99.00 cada mes»), indefinidas y de cobro único («Pago único de … por 1 año»), y texto de
+  renovación del diálogo derivado de las mismas fases. `PricingTextTest`: 7 JVM, incluidas las anteriores de prueba
+  gratuita y plan anual. Los importes son ficticios; no se consultaron productos reales de Play.
+- **Validación release:** puerto ausente o entre 1 y 65535, igual que `billingVerificationEndpoint`.
+  `checkReleaseConfiguration` rechaza `:0` y `:65536` (también en la URL de privacidad) y acepta `:8443`.
+- Resultados: app JVM 19/19, Lint 0 errores (37 avisos), instrumentadas de consentimiento y lectura 6/6 en el emulador
+  dedicado. No se repitieron Docker ni 16 KB: estos cambios no afectan a esas comprobaciones.
+
+
+
+## Doble toque para cerrar · 30 de noviembre de 2026
+
+El controlador compartido reconoce el doble toque mediante `GestureDetector` en cuadros compactos y en el cuerpo del detalle. Espera la confirmación del toque sencillo antes de abrir el detalle; el arrastre cancela el reconocimiento de toques. Los botones conservan sus acciones. Cerrar descarta la oferta en Radar y retira inmediatamente solo su ventana, manteniendo las otras ofertas y sus límites de captura.
+
+Verificación: APK debug y Android Lint aprobados (`double-tap-build.log`). La prueba instrumentada `DidiOverlayTest` pasó en el emulador aislado Android 16 (`double-tap-device-tests.log`, `OK (1 test)`): apertura por toque sencillo, arrastre y conservación de posición, cierre del detalle por doble toque, cierre de una tarjeta sin abrir detalle, descarte en Radar y conservación de la segunda tarjeta. El gesto usa el controlador común a Uber, DiDi, inDrive y simulación; no se probó en teléfono físico.
+
 ## Comprobación realizada el 29 de noviembre de 2026
 
 - Motor: 10 pruebas JVM aprobadas.
@@ -11,6 +79,43 @@
 Las credenciales y productos externos no están configurados en esta entrega. La URL de facturación del APK queda vacía por defecto. Para pruebas locales, el APK debug ofrece **Premium → Premium de desarrollo**, válido durante 24 horas, sin compra ni servidor. Release ignora ese permiso y exige una suscripción verificada.
 
 ## Pruebas automatizadas
+
+### inDrive México: pagos, servicios y evaluación sin duración
+
+Se reproduce la lista de solicitudes de las capturas aportadas. Cada tarjeta se delimita por su etiqueta y tarifa `MXN`; la primera distancia es recogida y la segunda trayecto. Se excluyen las barras de navegación y se evita mezclar métodos, tipos y distancias entre tarjetas. Una cabecera recortada no se completa con el tipo de la siguiente tarjeta. Las filas de moneda/número separadas y los padres accesibles agrupados tienen regresiones específicas. Cartera o un saldo con la pestaña de solicitudes en la navegación no bastan para reconocer una oferta.
+
+| Tarifa | Tipo | Recogida km | Trayecto km | Total km | Pago/km |
+| --- | --- | --- | --- | --- | --- |
+| $50 | Repartidor | 0.7 | 6.0 | 6.7 | $7.46 |
+| $90 | Viaje | 1.9 | 12.3 | 14.2 | $6.34 |
+| $78 | Viaje+ | 4.0 | 7.7 | 11.7 | $6.67 |
+| $50 | Viaje / SPEI | 4.4 | 4.3 | 8.7 | $5.75 |
+| $80 | Viaje / SPEI | 4.8 | 9.8 | 14.6 | $5.48 |
+
+Las preferencias son exclusivas de inDrive y se guardan en la configuración local: pagos efectivo/tarjeta/SPEI y servicios Viaje/Viaje+/Repartidor, inicialmente todos permitidos. No se permiten selecciones vacías con inDrive habilitado. Un pago o tipo identificado fuera de la selección fuerza rojo aunque el pago/km sea alto; se muestran los motivos. Un campo desconocido con filtro activo produce gris, salvo que otro campo ya confirme un rechazo. No se cambia la clasificación de Uber/DiDi por estas preferencias.
+
+El texto de pago se busca en la parte superior de cada tarjeta, sin interpretar direcciones o comentarios como métodos de pago. Para efectivo visual, `InDrivePaymentReader` busca junto a la tarifa el patrón local de billete amarillo con centro y contorno verdes. Exige forma, proporción y colores compatibles; un círculo verde solo o un logo SPEI no se convierte en efectivo. Las etiquetas de evidencia derivadas de píxeles no son nodos de accesibilidad reales ni identificadores verificados de la plataforma. Los cambios del icono pueden producir estado desconocido; no se afirma reconocimiento universal.
+
+Las ofertas de estas capturas conservan tiempos `null`. La evaluación considera el pago/km y la recogida; no inventa velocidades ni calcula pago por hora sin tiempo. Conserva ingreso efectivo, energía, mantenimiento y utilidad estimada. Al confirmar registros se preservan pago/tipo y se permiten tiempos desconocidos para inDrive. El resumen financiero no divide ingresos de viajes sin duración entre los minutos de otros viajes. Las configuraciones y registros antiguos cargan con valores compatibles y sin migración destructiva.
+
+Las 12 pruebas JVM nuevas cubren números, segmentación, ambigüedades, filtros, falta de tiempo, compatibilidad de JSON, seguimiento de tarjetas y contabilidad. Las dos pruebas Android comprueban OCR real sobre tarjetas anónimas con billetes y SPEI, cuadros separados con motivos y sin `/h`, reconocimiento fallido tratado como desconocido y persistencia de los selectores mediante la interfaz. [Captura sintética inspeccionada](images/indrive-preferences.png).
+
+Verificación final: **50 pruebas del motor + 4 de acceso dev + 4 del servidor con Google simulado + 11 instrumentadas aprobadas**. Compilación y Android Lint sin errores (`indrive-final-verified-build.log`); `indrive-all-device-tests.log`: `OK (11 tests)`. No se ejecutaron operaciones de una base de datos persistente.
+
+Queda pendiente comprobar las capturas en vivo y los iconos de la versión instalada en el teléfono físico. No se ha modificado ni desplegado el servidor para esta funcionalidad.
+
+### Mapa sin oferta, fondos del semáforo y diseño nativo
+
+Verificación: **38 pruebas del motor + 4 de acceso dev + 9 instrumentadas aprobadas**. Compilación debug y Android Lint sin errores (`design-refresh-final-build.log`). Android: `design-refresh-device-tests.log`, `OK (9 tests)`. Las funciones de extracción de DiDi no se modificaron; sus regresiones siguen aprobadas.
+
+- La lectura genérica de Uber requiere una acción real y los datos de los tramos. No usa “solicitud” o “exclusivo” por sí solos como prueba de una oferta. Se reproducen incentivos de $6.00, saldo $0.00 y burbujas de ETA del mapa: no generan evaluación ni ventana, incluso con etiquetas de preferencias que contienen “solicitudes”.
+- La confirmación de “Estás conectado” sin tarjeta ni acción de oferta invalida la lectura anterior y retira el cuadro, incluso durante su intervalo de estabilidad. No se borra el historial financiero.
+- Se añaden los ejemplos de $60.23 (10.9 km / 31 min, $5.53/km y $116.57/h) y $59.38 con Aceptar/Exclusivo (7 km / 20 min, $8.48/km y $178.14/h). La prueba Android reproduce también esos casos mediante ML Kit.
+- El fondo completo del overlay es verde, rojo o amarillo, con alfa 230/255 (aproximadamente 90% opaco). El amarillo utiliza texto oscuro; el verde y rojo, crema. Se muestrean píxeles del interior del panel en pruebas instrumentadas, fuera del borde y del texto, para comprobar que el color no está limitado al contorno. Continúan pasando las pruebas de arrastre, conservación de posición y acceso al botón Aceptar.
+- La app adapta `DESIGN.md` en un tema compartido de Compose: canvas `#0e100f`, texto `#fffce1`, paneles `#191919`, botones delineados, iconos de navegación y acentos por sección. El gris secundario se eleva para mejorar contraste en tamaños pequeños. La fuente DM Sans es la alternativa indicada en el documento: se incluye su archivo oficial y la licencia SIL OFL, sin consultas de fuentes en tiempo de ejecución.
+- Se comprueban navegación, apertura del apartado de permisos y acceso al guardado de configuración. Capturas inspeccionadas: [Inicio](images/design-home.png), [Finanzas](images/design-finances.png), [Auto](images/design-parking.png), [Ajustes](images/design-settings.png), [Premium](images/design-premium.png) y [semáforo amarillo/verde](images/didi-multiple-markers.png).
+
+Los datos de pruebas son ficticios y no contienen direcciones de pasajeros. Falta comprobar la actualización con solicitudes y condiciones de brillo reales en el teléfono físico. No se modificó ni desplegó el servidor.
 
 ### UberX México: Radar y solicitud normal — 30 de noviembre de 2026
 

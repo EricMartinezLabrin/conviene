@@ -1,20 +1,30 @@
 # Conviene
 
+Al actualizar desde una versión sin consentimiento de lectura, abre **Inicio → Permisos y lectura → Revisar → Accesibilidad**, lee el aviso y acepta para habilitar el análisis. El permiso de Android existente no sustituye esta aceptación. Puedes retirarla desde Inicio; se detienen el radar y la captura. La simulación sigue disponible sin aceptar la lectura.
+
+Doble toque sobre una tarjeta flotante para cerrarla (Uber, DiDi, inDrive y simulación). Solo se descarta esa oferta hasta que cambie o desaparezca. Un toque sencillo en el cuadro compacto abre el detalle; arrastrar el cuadro o el cuerpo del detalle permite moverlo. Los botones del detalle conservan sus acciones.
+
 Aplicación Android nativa en Kotlin para evaluar ofertas de movilidad, registrar viajes y gastos y consultar dos perspectivas financieras: utilidad estimada y resultado de caja. Marca propia, sin afiliación a Uber, DiDi, inDrive ni Ruta Rentable.
 
 El semáforo de nuevas ofertas compara el **pago ofrecido antes de costos** con los mínimos por km y por hora. Ambos cálculos incluyen recogida y trayecto: tarifa / km totales y tarifa × 60 / minutos totales. La utilidad neta se muestra aparte y conserva comisiones, energía y mantenimiento. Los semáforos históricos no se recalculan; los anteriores sobre utilidad se identifican en el historial.
 
 El panel ampliado muestra veredicto, tarifa, pesos/km, pesos/hora, km y minutos totales. Cada oferta visible tiene su propio panel. Durante la captura se ocultan brevemente los paneles para leer los datos que cubren. DiDi México reconoce también las tarjetas Express con “Tomar viaje” y descarta tarjetas que indican que otro conductor aceptó. La compatibilidad con nuevas versiones de DiDi requiere validación real.
 
-Los paneles conservan la misma ventana al actualizarse y toleran pequeñas variaciones de coordenadas del OCR. Se pueden arrastrar desde cualquier parte del cuadro compacto, o desde el título del detalle; una actualización de la misma oferta conserva la posición elegida. El fondo tiene un 15% de transparencia, con texto y bordes opacos. Para evitar el parpadeo continuo, las capturas que necesitan ocultar el panel esperan la **Duración del overlay** configurada (12 segundos por defecto, de 3 a 60). Moverlo reinicia esa espera. Esto espacia la actualización visual; los cambios de pantalla y los avisos accesibles de oferta no disponible siguen retirando la evaluación. Al refrescar puede verse una ocultación breve, pero no se repite cada segundo.
+Los paneles conservan la misma ventana al actualizarse y toleran pequeñas variaciones de coordenadas del OCR. Se pueden arrastrar desde cualquier parte del cuadro compacto, o desde el título del detalle; una actualización de la misma oferta conserva la posición elegida. El fondo completo indica el resultado: verde, amarillo o rojo, con 10% de transparencia; el amarillo usa texto oscuro. Para evitar el parpadeo continuo, las capturas que necesitan ocultar el panel esperan la **Duración del overlay** configurada (12 segundos por defecto, de 3 a 60). Moverlo reinicia esa espera. Esto espacia la actualización visual; los cambios de pantalla y los avisos accesibles de oferta no disponible siguen retirando la evaluación. Al refrescar puede verse una ocultación breve, pero no se repite cada segundo.
+
+Uber no trata los incentivos y tiempos estimados del mapa conectado como ofertas. La lectura genérica exige una acción de oferta y datos identificables de recogida y trayecto; las tarjetas UberX conservan su adaptador específico. Una confirmación del mapa “Estás conectado”, sin tarjeta ni acción de oferta, retira una evaluación anterior incluso durante el intervalo de estabilidad.
+
+La interfaz nativa adapta [DESIGN.md](DESIGN.md): fondo casi negro, texto crema, controles delineados, acentos por sección y fuente DM Sans incluida en el APK (licencia SIL OFL en `app/src/main/res/raw/dm_sans_license.txt`). No descarga fuentes durante el uso. [Inicio](docs/images/design-home.png), [Finanzas](docs/images/design-finances.png), [Auto](docs/images/design-parking.png), [Ajustes](docs/images/design-settings.png) y [Premium](docs/images/design-premium.png) tienen capturas de validación en el emulador.
 
 ## Estado y límites
 
 Contrato para desarrollar el frontend administrador: [API administrativa, estadísticas y activaciones manuales](docs/CONTRATO_ADMIN.md). Distingue las tres rutas existentes de la API propuesta; las rutas administrativas y su integración con Android están pendientes de implementación.
 
 - Mercado configurado: México (Uber, DiDi, inDrive) y Chile (Uber, inDrive).
-- Los adaptadores son conservadores y **experimentales**. DiDi México y UberX México tienen regresiones basadas en capturas aportadas, pero aún falta confirmar la lectura en vivo con el APK actualizado y obtener sus nodos de accesibilidad. Para las demás combinaciones faltan muestras reales. Datos no identificados se muestran como incompletos; no se inventan distancias ni ingresos.
+- Los adaptadores son conservadores y **experimentales**. DiDi México, UberX México e inDrive México tienen regresiones basadas en capturas aportadas, pero aún falta confirmar la lectura en vivo con el APK actualizado y obtener sus nodos de accesibilidad. Para las demás combinaciones faltan muestras reales. Datos no identificados se muestran como incompletos; no se inventan distancias ni ingresos.
 - UberX México: lectura específica del Radar de solicitud de viaje y las tarjetas normales con **Me interesa** o **Aceptar**. Se usa la tarifa total; el importe informativo `$/km est.` no es otro ingreso. Los dos tramos en pantalla se interpretan como recogida y trayecto, en ese orden. La implementación y los servicios de DiDi se conservan sin cambios.
+- inDrive México: tarjetas independientes con tarifa `MXN`, dos distancias y etiquetas **Viaje**, **Viaje+** o **Repartidor**. En **Ajustes → inDrive · Tus preferencias** se eligen pagos aceptados (efectivo, tarjeta, SPEI) y servicios. Un incumplimiento confirmado produce **No conviene** con su motivo; un dato desconocido requerido por un filtro produce estado gris. Todas las opciones están permitidas inicialmente; Viaje y Viaje+ se seleccionan por separado. El icono de efectivo se reconoce localmente por su forma y colores junto a la tarifa; no se asume efectivo por ausencia de SPEI. Si está tapado o cambia, puede quedar desconocido.
+- Como inDrive no muestra tiempo en estas tarjetas, se evalúa por **pago ofrecido / km totales**, incluyendo recogida y trayecto y conservando la regla de recogida máxima para verde. No se inventan minutos ni pesos/hora, ni se aplican mínimos por hora a una oferta sin duración. Los costos estimados siguen calculándose. Si solo está habilitado inDrive, los mínimos por hora pueden quedar en cero. En Finanzas no se calcula un promedio por hora si faltan duraciones; al confirmar un viaje inDrive pueden dejarse sus tiempos sin completar.
 - La simulación permite probar el overlay sin suscripción y no guarda movimientos financieros.
 - Los análisis reales y nuevos registros requieren acceso verificado. En APK **debug**, **Premium → Premium de desarrollo** permite activar acceso local durante 24 horas para probar sin servidor ni Google Play. Se puede desactivar y renovar; release ignora ese permiso aunque quede almacenado.
 - El servidor no está desplegado y los productos de Google Play deben configurarse. Sin ello no hay prueba ni compras reales.
@@ -87,6 +97,11 @@ Sin sincronización de finanzas, cuentas propias, cámara o GPS continuo. El res
 
 ## Documentación operativa
 
+- [Diagnóstico y pendientes para Google Play y App Store](docs/PUBLICACION_TIENDAS.md).
+- [Borrador de política de privacidad e inventario de datos](docs/PRIVACIDAD_BORRADOR.md).
+- [Justificación de servicios en primer plano para Play Console](docs/JUSTIFICACION_FGS.md).
+- [Informe de revisión del 30-11-2026](docs/INFORME_REVISION_2026-11-30.md).
+- [Inventario y preparación de Play Console, servidor y dominio](docs/PREPARACION_EXTERNA.md).
 - [Google Play y despliegue](docs/PRODUCCION.md).
 - [Pruebas en dispositivos y muestras pendientes](docs/VALIDACION.md).
 - [Inspección de Ruta Rentable y captura por accesibilidad](docs/ANALISIS_RUTA_RENTABLE.md).

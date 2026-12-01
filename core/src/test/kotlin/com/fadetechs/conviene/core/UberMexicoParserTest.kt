@@ -83,4 +83,28 @@ class UberMexicoParserTest {
         val legacy = listOf(ScreenText("Aceptar $100"), ScreenText("Recogida 1 km 2 min", 10), ScreenText("Viaje 9 km 18 min", 20))
         assertEquals(10.0, parser.parse(Platform.UBER, Country.MX, legacy)!!.totalKm)
     }
+    @Test fun connectedMapWithSurgeAndEtaBubblesIsNotAnOffer() {
+        val map = listOf(row("$0.00", 100), row("$6.00", 400), row("1-5 min", 450), row("1-3 min", 550),
+            row("1-7 min", 700), row("Estás conectado", 1200), row("Socio de la App", 1300),
+            row("Nivel Diamante", 1350), row("Preferencias de solicitudes", 1450))
+        assertTrue(parser.parseOffers(Platform.UBER, Country.MX, map).isEmpty())
+        assertTrue(parser.isUberIdleScreen(map))
+        assertFalse(parser.isUberIdleScreen(map + card()))
+        assertTrue(parser.parseOffers(Platform.UBER, Country.MX, map + row("Aceptar efectivo", 1500)).isEmpty())
+        assertTrue(parser.parseOffers(Platform.UBER, Country.MX, map + row("Exclusivo", 1500)).isEmpty())
+    }
+    @Test fun latestInterestAndExclusiveAcceptCardsStillUseExactTotals() {
+        val interest = parser.parse(Platform.UBER, Country.MX, card("60.23", "5.53", "15 min (5.2 km)", "16 min (5.7 km)"))!!
+        val interestResult = Profitability.evaluate(interest, config)
+        assertEquals(10.9, interest.totalKm!!, 0.000001)
+        assertEquals(31.0, interest.totalMinutes)
+        assertEquals("116.57", interestResult.offeredPerHour!!.money(Country.MX).toPlainString())
+        val exclusive = card("59.38", "8.48", "3 min (0.6 km)", "17 min (6.4 km)").map {
+            it.copy(text = when(it.text) { "UberX" -> "UberX Exclusivo"; "Me interesa" -> "Aceptar"; else -> it.text })
+        }
+        val accepted = parser.parse(Platform.UBER, Country.MX, exclusive)!!
+        assertEquals(7.0, accepted.totalKm)
+        assertEquals(20.0, accepted.totalMinutes)
+        assertEquals("178.14", Profitability.evaluate(accepted, config).offeredPerHour!!.money(Country.MX).toPlainString())
+    }
 }

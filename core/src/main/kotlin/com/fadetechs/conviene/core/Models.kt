@@ -20,6 +20,18 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     companion object { fun fromPackage(value: String) = entries.firstOrNull { it.packageName == value } }
 }
 @Serializable enum class Energy { GASOLINE, PREMIUM, DIESEL, GAS, ELECTRIC }
+@Serializable enum class PaymentMethod(val label: String) {
+    CASH("Efectivo"), CARD("Tarjeta"), SPEI("SPEI"), UNKNOWN("Pago no identificado");
+    companion object { val known get() = entries.filterNot { it == UNKNOWN }.toSet() }
+}
+@Serializable enum class ServiceType(val label: String) {
+    RIDE("Viaje"), RIDE_PLUS("Viaje+"), DELIVERY("Repartidor"), UNKNOWN("Servicio no identificado");
+    companion object { val known get() = entries.filterNot { it == UNKNOWN }.toSet() }
+}
+@Serializable enum class EvaluationReason(val description: String) {
+    PAYMENT_MISMATCH("Forma de pago no aceptada"), SERVICE_MISMATCH("Tipo de servicio no aceptado"),
+    PAYMENT_UNKNOWN("Forma de pago no identificada"), SERVICE_UNKNOWN("Tipo de servicio no identificado")
+}
 @Serializable data class DriverConfig(
     val country: Country = Country.MX,
     val energy: Energy = Energy.GASOLINE,
@@ -37,29 +49,37 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val overlaySeconds: Int = 12,
     val overlayX: Int = 0,
     val overlayY: Int = 180,
-    val configured: Boolean = false
+    val configured: Boolean = false,
+    val inDrivePayments: Set<PaymentMethod> = PaymentMethod.known,
+    val inDriveServices: Set<ServiceType> = ServiceType.known
 ) {
     fun validate() {
         require(efficiency.isFinite() && efficiency > 0) { "El rendimiento debe ser mayor que cero" }
         require(energyPrice > BigDecimal.ZERO) { "Ingresa el precio de energía" }
         require(maintenancePerKm >= BigDecimal.ZERO) { "El mantenimiento no puede ser negativo" }
-        require(yellowKm > BigDecimal.ZERO && yellowHour > BigDecimal.ZERO) { "Define los mínimos amarillos" }
+        require(yellowKm > BigDecimal.ZERO && yellowHour >= BigDecimal.ZERO &&
+            (enabled.none { it != Platform.INDRIVE } || yellowHour > BigDecimal.ZERO)) { "Define los mínimos amarillos; el mínimo por hora no aplica si usas solo inDrive" }
         require(greenKm >= yellowKm && greenHour >= yellowHour) { "Los mínimos verdes deben ser mayores o iguales a los amarillos" }
         require(maxPickupKm.isFinite() && maxPickupKm >= 0 && dailyGoal > BigDecimal.ZERO) { "Revisa recogida y meta diaria" }
         require(commissions.values.all { it >= BigDecimal.ZERO && it < BigDecimal.ONE }) { "Comisión entre 0 y menos de 100%" }
         require(overlaySeconds in 3..60) { "Duración entre 3 y 60 segundos" }
         require(enabled.isNotEmpty() && (country != Country.CL || Platform.DIDI !in enabled)) { "Selecciona plataformas válidas para el país" }
+        if(Platform.INDRIVE in enabled) {
+            require(inDrivePayments.isNotEmpty() && inDrivePayments.all { it in PaymentMethod.known }) { "Selecciona al menos una forma de pago de inDrive" }
+            require(inDriveServices.isNotEmpty() && inDriveServices.all { it in ServiceType.known }) { "Selecciona al menos un tipo de servicio de inDrive" }
+        }
     }
 }
 @Serializable data class Offer(
     val id: String = java.util.UUID.randomUUID().toString(),
     val platform: Platform, val country: Country, val fare: BigDecimal,
     val pickupKm: Double?, val tripKm: Double?, val pickupMinutes: Double?, val tripMinutes: Double?,
-    val timestamp: Long = System.currentTimeMillis(), val simulated: Boolean = false
+    val timestamp: Long = System.currentTimeMillis(), val simulated: Boolean = false,
+    val paymentMethod: PaymentMethod = PaymentMethod.UNKNOWN, val serviceType: ServiceType = ServiceType.UNKNOWN
 ) {
     val totalKm get() = if (pickupKm != null && tripKm != null) pickupKm + tripKm else null
     val totalMinutes get() = if (pickupMinutes != null && tripMinutes != null) pickupMinutes + tripMinutes else null
-    val signature get() = "$platform|$country|$fare|$pickupKm|$tripKm|$pickupMinutes|$tripMinutes"
+    val signature get() = "$platform|$country|$fare|$pickupKm|$tripKm|$pickupMinutes|$tripMinutes|$paymentMethod|$serviceType"
 }
 @Serializable enum class Level { HIGH, MEDIUM, LOW, UNKNOWN }
 @Serializable data class Evaluation(
@@ -67,8 +87,10 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val income: BigDecimal? = null, val energyCost: BigDecimal? = null,
     val maintenanceCost: BigDecimal? = null, val net: BigDecimal? = null,
     val perKm: BigDecimal? = null, val perHour: BigDecimal? = null,
-    val ratedOnOfferedPayment: Boolean = false
+    val ratedOnOfferedPayment: Boolean = false,
+    val reasons: List<EvaluationReason> = emptyList()
 ) {
+    val distanceOnly get() = offer.platform == Platform.INDRIVE && offer.totalMinutes == null
     // Preserve stored net metrics for accounting and historical records.
     val offeredPerKm get() = offer.totalKm?.takeIf { it.isFinite() && it > 0 }?.let {
         offer.fare.divide(BigDecimal.valueOf(it), java.math.MathContext.DECIMAL128)

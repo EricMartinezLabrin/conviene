@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Conviene" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0e100f</item>
+        <item name="android:statusBarColor">#0e100f</item>
+        <item name="android:navigationBarColor">#0e100f</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#fffce1</item>
+        <item name="android:fontFamily">@font/dm_sans</item>
+    </style>
+</resources>
