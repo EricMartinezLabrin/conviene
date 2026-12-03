@@ -2,6 +2,7 @@ package com.fadetechs.conviene.server
 
 import com.fadetechs.conviene.core.Entitlement
 import com.google.auth.oauth2.GoogleCredentials
+import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.auth.oauth2.TokenVerifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,9 +31,11 @@ object SubscriptionPolicy {
     }
 }
 
-class GooglePlay(private val packageName: String) {
+class GooglePlay(private val packageName: String, credentialsFile: String? = null) {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()
-    private val credentials = GoogleCredentials.getApplicationDefault().createScoped("https://www.googleapis.com/auth/androidpublisher")
+    private val credentials = (if(credentialsFile==null) GoogleCredentials.getApplicationDefault()
+        else java.nio.file.Files.newInputStream(java.nio.file.Path.of(credentialsFile)).use {ServiceAccountCredentials.fromStream(it)})
+        .createScoped("https://www.googleapis.com/auth/androidpublisher")
     private fun path(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
     private fun request(url: String): HttpRequest.Builder {
         synchronized(credentials) { credentials.refreshIfExpired() }

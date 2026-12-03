@@ -51,12 +51,17 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val overlayY: Int = 180,
     val configured: Boolean = false,
     val inDrivePayments: Set<PaymentMethod> = PaymentMethod.known,
-    val inDriveServices: Set<ServiceType> = ServiceType.known
+    val inDriveServices: Set<ServiceType> = ServiceType.known,
+    val planning: PlanningInputs = PlanningInputs(),
+    val fareBases: Map<Platform, FareBasis> = emptyMap(),
+    val vehicleType: String = "AUTO"
 ) {
     fun validate() {
         require(efficiency.isFinite() && efficiency > 0) { "El rendimiento debe ser mayor que cero" }
         require(energyPrice > BigDecimal.ZERO) { "Ingresa el precio de energía" }
         require(maintenancePerKm >= BigDecimal.ZERO) { "El mantenimiento no puede ser negativo" }
+        require(planning.otherPerKm >= BigDecimal.ZERO && planning.fixedDaily >= BigDecimal.ZERO) { "Los gastos adicionales no pueden ser negativos" }
+        require(planning.hours>=BigDecimal.ZERO && planning.hours<=BigDecimal(24) && planning.kilometres>=BigDecimal.ZERO){"Revisa las horas (0 a 24) y los kilómetros de la jornada"}
         require(yellowKm > BigDecimal.ZERO && yellowHour >= BigDecimal.ZERO &&
             (enabled.none { it != Platform.INDRIVE } || yellowHour > BigDecimal.ZERO)) { "Define los mínimos amarillos; el mínimo por hora no aplica si usas solo inDrive" }
         require(greenKm >= yellowKm && greenHour >= yellowHour) { "Los mínimos verdes deben ser mayores o iguales a los amarillos" }
@@ -88,7 +93,8 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val maintenanceCost: BigDecimal? = null, val net: BigDecimal? = null,
     val perKm: BigDecimal? = null, val perHour: BigDecimal? = null,
     val ratedOnOfferedPayment: Boolean = false,
-    val reasons: List<EvaluationReason> = emptyList()
+    val reasons: List<EvaluationReason> = emptyList(),
+    val otherOperatingCost: BigDecimal = BigDecimal.ZERO
 ) {
     val distanceOnly get() = offer.platform == Platform.INDRIVE && offer.totalMinutes == null
     // Preserve stored net metrics for accounting and historical records.

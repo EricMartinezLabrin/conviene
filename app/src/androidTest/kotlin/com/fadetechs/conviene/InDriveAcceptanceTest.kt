@@ -24,6 +24,11 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class InDriveAcceptanceTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private fun config() = DriverConfig(energyPrice = decimal("20"), efficiency = 10.0,
         maintenancePerKm = decimal("1"), greenKm = decimal("6"), yellowKm = decimal("4"),
@@ -138,6 +143,7 @@ class InDriveAcceptanceTest {
         compose.runOnIdle { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
         compose.waitUntil(5000) { vm.config.value.enabled == setOf(Platform.INDRIVE) }
         compose.onNodeWithTag("nav_settings").performClick()
+        compose.onNodeWithText("Ajustes avanzados").performClick()
         for(tag in listOf("indrive_payment_CARD", "indrive_payment_SPEI", "indrive_service_DELIVERY", "indrive_service_RIDE_PLUS")) {
             compose.onNodeWithTag(tag).performScrollTo().assertIsOn().performClick()
         }
@@ -145,6 +151,7 @@ class InDriveAcceptanceTest {
         compose.waitUntil(5000) { vm.config.value.inDrivePayments == setOf(PaymentMethod.CASH) && vm.config.value.inDriveServices == setOf(ServiceType.RIDE) }
         compose.onNodeWithTag("nav_home").performClick()
         compose.onNodeWithTag("nav_settings").performClick()
+        compose.onNodeWithText("Ajustes avanzados").performClick()
         compose.onNodeWithTag("indrive_payment_CASH").performScrollTo().assertIsOn()
         compose.onNodeWithTag("indrive_payment_SPEI").performScrollTo().assertIsOff()
         compose.onNodeWithTag("indrive_service_RIDE").performScrollTo().assertIsOn()

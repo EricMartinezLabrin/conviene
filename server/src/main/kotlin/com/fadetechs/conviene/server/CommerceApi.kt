@@ -1,0 +1,50 @@
+package com.fadetechs.conviene.server
+
+import com.fadetechs.conviene.core.Country
+import com.fadetechs.conviene.core.ApiError
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> MarketPrincipal) {
+    val limits = RateLimit()
+    fun ApplicationCall.who(): MarketPrincipal {
+        val principal = authenticate(request.headers[HttpHeaders.Authorization])
+        if (!limits.allow(principal.subject, System.currentTimeMillis())) throw MarketFailure(429, "RATE_LIMIT")
+        return principal
+    }
+    routing {
+        get("/v1/account/access") {
+            val who = call.who()
+            call.respond(withContext(Dispatchers.IO) { store.entitlement(who.subject) })
+        }
+        route("/v1/admin/commerce") {
+            get("/me") { val who = call.who(); call.respond(withContext(Dispatchers.IO) { store.actor(who) }) }
+            get("/audit") { val who = call.who();val before=call.request.queryParameters["before"]?.toLong() ?: Long.MAX_VALUE;call.respond(withContext(Dispatchers.IO){store.auditPage(who,before)}) }
+            get("/team") { val who = call.who(); call.respond(withContext(Dispatchers.IO) { store.team(who) }) }
+            put("/team") { val who = call.who(); val input = call.marketBody<StaffMember>(); call.respond(withContext(Dispatchers.IO) { store.saveStaff(who, input) }) }
+            get("/customers") { val who = call.who(); val search = call.request.queryParameters["search"].orEmpty(); call.respond(withContext(Dispatchers.IO) { store.customers(who, search) }) }
+            get("/customers/{id}/access") {val who=call.who();val id=call.parameters["id"]!!;call.respond(withContext(Dispatchers.IO){store.customerAccess(who,id)})}
+            post("/customers") { val who = call.who(); val input = call.marketBody<CustomerInput>(); call.respond(withContext(Dispatchers.IO) { store.saveCustomer(who, input) }) }
+            get("/sales") {
+                val who = call.who(); val params = call.request.queryParameters
+                val from = params["from"]?.toLong() ?: System.currentTimeMillis() - 30L * 86_400_000
+                val until = params["until"]?.toLong() ?: System.currentTimeMillis() + 1
+                val country = params["country"]?.let { Country.valueOf(it) }
+                val method = params["method"]
+                val before = params["before"]
+                call.respond(withContext(Dispatchers.IO) { store.report(who, from, until, country, method, before) })
+            }
+            post("/sales") { val who = call.who(); val input = call.marketBody<SaleInput>(); call.respond(withContext(Dispatchers.IO) { store.recordSale(who, input) }) }
+            post("/sales/{id}/void") {
+                val who = call.who(); val id = call.parameters["id"]!!; val input = call.marketBody<VoidSale>()
+                withContext(Dispatchers.IO) { store.void(who, id, input.reason) }
+                call.respond(ApiError("SALE_VOIDED"))
+            }
+        }
+    }
+}

@@ -37,7 +37,7 @@ import javax.inject.Singleton
     private var lastValidAt = 0L
     private var lastCompleteAccessibilityAt = 0L
     private var lastOcrAt = 0L
-    suspend fun permitsScreenReading(platform: Platform? = null) = active.value && prefs.screenReadingConsent.first() &&
+    suspend fun permitsScreenReading(platform: Platform? = null) = active.value && prefs.account.first()!=null && prefs.screenReadingConsent.first() &&
         (platform == null || platform in prefs.config.first().enabled)
     suspend fun process(platform: Platform, nodes: List<ScreenText>, fromOcr: Boolean = false, revision: Long = screenRevision) = processing.withLock {
         if (!permitsScreenReading(platform) || revision != screenRevision) return@withLock
@@ -188,6 +188,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                 startJob?.cancel()
                 startJob = scope.launch {
                     try {
+                        require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
                         prefs.config.first().validate()
                         require(Settings.canDrawOverlays(this@RadarService)) { "Falta permiso para mostrar la tarjeta" }
                         if(intent.action == ACTION_START) {

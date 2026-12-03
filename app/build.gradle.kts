@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -9,8 +10,14 @@ plugins {
     id("com.google.dagger.hilt.android")
 }
 // Public endpoints are injected per build (-PbillingApiUrl=..., -PprivacyPolicyUrl=...); nothing secret belongs here.
-val billingApiUrl = providers.gradleProperty("billingApiUrl").getOrElse("")
-val privacyPolicyUrl = providers.gradleProperty("privacyPolicyUrl").getOrElse("")
+val localConfiguration = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+fun publicSetting(name: String) = providers.gradleProperty(name).getOrElse(localConfiguration.getProperty(name, ""))
+val billingApiUrl = publicSetting("billingApiUrl")
+val privacyPolicyUrl = publicSetting("privacyPolicyUrl")
+val clerkKey = publicSetting("clerkPublishableKey")
+val debugPlayBillingEnabled = publicSetting("debugPlayBillingEnabled").ifBlank { "false" }.toBooleanStrict()
 fun isPublicHttpsUrl(value: String) = !value.contains('"') && runCatching { URI(value) }.getOrNull()
     ?.let { it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() && it.rawUserInfo == null &&
         it.rawQuery == null && it.rawFragment == null && (it.port == -1 || it.port in 1..65535) } == true // Same rules as billingVerificationEndpoint.
@@ -27,13 +34,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
+        buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${clerkKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        debug { buildConfigField("boolean", "PLAY_BILLING_ENABLED", debugPlayBillingEnabled.toString()) }
+        release {
+            isMinifyEnabled = false
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "true")
+        }
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 // A release without its subscription server or public privacy policy cannot pass Play review or verify purchases.
@@ -44,6 +58,7 @@ val checkReleaseConfiguration by tasks.registering {
         if (skip) { logger.warn("Release checks skipped: build for local inspection only, do not upload."); return@doLast }
         check(isPublicHttpsUrl(billingApiUrl)) { "Release requires -PbillingApiUrl=https://<subscription server>" }
         check(isPublicHttpsUrl(privacyPolicyUrl)) { "Release requires -PprivacyPolicyUrl=https://<public privacy policy>" }
+        check(clerkKey.startsWith("pk_live_")) { "Release requires -PclerkPublishableKey=pk_live_..." }
     }
 }
 tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseConfiguration) }
@@ -60,10 +75,12 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("com.clerk:clerk-android-ui:0.1.5")
     ksp("androidx.room:room-compiler:2.7.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
-    implementation("com.google.dagger:hilt-android:2.56.2")
-    ksp("com.google.dagger:hilt-compiler:2.56.2")
+    implementation("com.google.dagger:hilt-android:2.57.2")
+    ksp("com.google.dagger:hilt-compiler:2.57.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.android.billingclient:billing-ktx:8.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")

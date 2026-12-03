@@ -16,6 +16,11 @@ import org.junit.runner.RunWith
 /** Synthetic DiDi card (no passenger data): proves gating, not live-platform compatibility. */
 @RunWith(AndroidJUnit4::class)
 class ScreenReadingGateTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     private val didiCard = listOf(
         ScreenText("Más Rápido", 520), ScreenText("$51.50", 650), ScreenText("$10.30 de tarifa Más Rápido", 750),
         ScreenText("7 min (1.7 km)", 1000), ScreenText("13 min (4.4 km)", 1170), ScreenText("Aceptar", 1370))

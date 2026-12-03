@@ -23,6 +23,11 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class AndroidAcceptanceTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private fun shell(command: String) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { descriptor ->
         android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }.trim()
@@ -47,6 +52,7 @@ class AndroidAcceptanceTest {
         compose.onNodeWithTag("nav_settings").performClick()
         compose.onNodeWithText("Vehículo y reglas").assertIsDisplayed()
         screenshot("settings")
+        compose.onNodeWithText("Ajustes avanzados").performClick()
         compose.onNodeWithText("Guardar configuración").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nav_premium").performClick()
         compose.onNodeWithText("Conviene Premium").assertIsDisplayed()

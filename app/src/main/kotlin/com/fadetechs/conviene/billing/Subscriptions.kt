@@ -38,10 +38,11 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
     val message = MutableStateFlow("")
     val busy = MutableStateFlow(false)
     private val mutex = Mutex()
-    private val client = BillingClient.newBuilder(context).setListener(this)
+    private val client by lazy { BillingClient.newBuilder(context).setListener(this)
         .enableAutoServiceReconnection()
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build()
+        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build() }
     fun connect() {
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Modo desarrollo: activa Premium de desarrollo para probar sin compras";return}
         if (client.isReady) { scope.launch { refresh() }; return }
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
@@ -60,6 +61,9 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         }
     }
     suspend fun refresh() = mutex.withLock {
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Modo desarrollo: Google Play está deshabilitado";return@withLock}
+        if(prefs.account.first()==null)return@withLock
+        val owner=prefs.owner.first()
         if (!client.isReady) { connect(); return@withLock }
         busy.value = true
         try {
@@ -77,12 +81,12 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
             val owned = purchases().filter { "conviene_premium" in it.products }
             val purchased = owned.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
             if (purchased.isEmpty()) {
-                prefs.saveEntitlement(Entitlement(status = if (owned.any { it.purchaseState == Purchase.PurchaseState.PENDING }) "PENDING" else "INACTIVE"))
+                prefs.saveEntitlement(Entitlement(status = if (owned.any { it.purchaseState == Purchase.PurchaseState.PENDING }) "PENDING" else "INACTIVE"),owner)
                 message.value = if (owned.isEmpty()) "No hay una suscripción activa en esta cuenta de Google Play" else "Compra pendiente; aún no concede acceso"
             } else {
                 val values = purchased.map { verify(it.purchaseToken) }
                 val best = values.filter { it.active }.maxByOrNull { it.expiresAt } ?: values.maxBy { it.expiresAt }
-                prefs.saveEntitlement(best)
+                prefs.saveEntitlement(best,owner)
                 message.value = if (best.active) "Suscripción verificada" else "Suscripción sin acceso activo"
             }
         } catch (e: Exception) { message.value = e.message ?: "No se pudo verificar; se conserva el último acceso vigente" }
@@ -103,6 +107,7 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         } finally { connection.disconnect() }
     }
     fun buy(activity: Activity, plan: Plan) {
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Las compras están deshabilitadas en esta instalación de desarrollo";return}
         try {
             billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
         } catch (e: IllegalArgumentException) {

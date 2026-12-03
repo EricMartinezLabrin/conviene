@@ -23,6 +23,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScreenReadingDisclosureTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun accessibilitySettingsOpenOnlyAfterAffirmativeConsent() {

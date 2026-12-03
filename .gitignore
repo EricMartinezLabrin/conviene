@@ -11,3 +11,8 @@ local.properties
 service-account*.json
 *.log
 .emulator/
+**/node_modules/
+admin/dist/
+**/.env.local
+**/.env.*.local
+.clerk/

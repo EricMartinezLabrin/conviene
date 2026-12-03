@@ -20,6 +20,10 @@ import com.fadetechs.conviene.ui.*
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
 
 @AndroidEntryPoint class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -36,7 +40,16 @@ import kotlinx.coroutines.launch
         setContent {
             var disclosure by rememberSaveable { mutableStateOf<ScreenReadingPermission?>(null) }
             val consentScope = rememberCoroutineScope()
-            ConvieneTheme {
+            val appearance by model.prefs.appearance.collectAsStateWithLifecycle(initialValue="SYSTEM")
+            ConvieneTheme(appearance) {
+                val lightSystemBars=MaterialTheme.colorScheme.background.luminance()>.5f
+                SideEffect {
+                    WindowCompat.getInsetsController(window,window.decorView).apply {
+                        isAppearanceLightStatusBars=lightSystemBars
+                        isAppearanceLightNavigationBars=lightSystemBars
+                    }
+                }
+                AccountGate(model.accountSession) {
                 ConvieneUI(model, this,
                     requestOverlay = { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
                     requestAccessibility = { disclosure = ScreenReadingPermission.ACCESSIBILITY },
@@ -71,9 +84,10 @@ import kotlinx.coroutines.launch
                             }
                         })
                 }
+                }
             }
         }
     }
-    override fun onResume() { super.onResume(); model.subscriptions.connect() }
+    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); model.editTripId.value = intent.getStringExtra("edit_trip") }
 }

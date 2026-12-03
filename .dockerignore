@@ -9,3 +9,7 @@ local.properties
 **/*service-account*.json
 *.log
 .emulator
+**/node_modules
+**/.env.local
+**/.env.*.local
+admin/dist

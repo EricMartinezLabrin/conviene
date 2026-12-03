@@ -1,0 +1,9 @@
+{
+  "name": "conviene-admin",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "dev": "vite --host 127.0.0.1", "build": "tsc --noEmit && vite build", "test": "node --experimental-strip-types --test src/api.test.ts" },
+  "dependencies": { "@clerk/react": "6.19.7", "@emotion/react": "11.14.0", "@emotion/styled": "11.14.0", "@mui/material": "7.3.6", "react": "19.2.3", "react-dom": "19.2.3" },
+  "devDependencies": { "@types/node": "22.19.1", "@types/react": "19.2.2", "@types/react-dom": "19.2.2", "@vitejs/plugin-react": "4.7.0", "typescript": "5.9.3", "vite": "6.4.6" }
+}

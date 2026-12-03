@@ -56,7 +56,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     }
 }
 /** The public URL comes from the build (-PprivacyPolicyUrl); release tasks refuse to build without it. */
-@Composable private fun PrivacyPolicyLink(vm: AppViewModel) {
+@Composable internal fun PrivacyPolicyLink(vm: AppViewModel) {
     val context = LocalContext.current
     val url = BuildConfig.PRIVACY_POLICY_URL
     if (url.startsWith("https://")) TextButton({
@@ -239,7 +239,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     if(value.level == Level.UNKNOWN && value.reasons.isEmpty()) Text("Faltan datos fiables de la oferta.")
 }
 
-@Composable private fun SettingsPage(vm: AppViewModel, config: DriverConfig) {
+@Composable internal fun AdvancedSettingsPage(vm: AppViewModel, config: DriverConfig) {
     var draft by remember(config) { mutableStateOf(config) }
     var saved by remember { mutableStateOf(false) }
     Page {
@@ -270,6 +270,10 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
                     Text(platform.label)
                 }
                 DecimalField("${platform.label}: comisión a descontar (%)", (draft.commissions[platform] ?: BigDecimal.ZERO) * BigDecimal(100)) { draft = draft.copy(commissions = draft.commissions + (platform to it.divide(BigDecimal(100)))) }
+                Text("Base del pago de ${platform.label}")
+                Row(Modifier.horizontalScroll(rememberScrollState())) {FareBasis.entries.forEach {basis->
+                    FilterChip((draft.fareBases[platform] ?: FareBasis.UNKNOWN)==basis,{draft=draft.copy(fareBases=draft.fareBases+(platform to basis))},label={Text(when(basis){FareBasis.UNKNOWN->"Sin confirmar";FareBasis.DRIVER_PAYMENT->"Ya descuenta comisión";FareBasis.GROSS_BEFORE_COMMISSION->"Antes de comisión"})})
+                }}
             }
             Text("Deja comisión en 0 si la oferta ya muestra lo que recibes. No agregues peajes reembolsables a la ganancia.")
         }
@@ -531,7 +535,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         PageTitle("Conviene Premium", "MÁS CLARIDAD EN CADA VIAJE", AppColors.pink)
         if(BuildConfig.DEBUG) Panel {
             Text("Premium de desarrollo", fontWeight = FontWeight.Bold)
-            Text("Activa todas las funciones durante 24 horas sin servidor ni Google Play. Este control no realiza compras y no está disponible en release.")
+            Text("Simula Premium activo durante 24 horas sin Google Play. Radar, paneles y cálculos funcionan normalmente; las estadísticas usan tu servidor de desarrollo y requieren tu consentimiento. Este control no está disponible en release.")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if(entitlement.status == "DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())) "Acceso dev activo" else "Activar acceso dev", Modifier.weight(1f))
                 Switch(entitlement.status == "DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis()), { enabled ->
@@ -541,11 +545,26 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                     }
                 }, modifier = Modifier.testTag("dev_premium"))
             }
-            Text("Para renovar las 24 horas, desactívalo y vuelve a activarlo. Para probar compras reales de Google Play, desactívalo primero.", style = MaterialTheme.typography.bodySmall)
+            Text("Para renovar las 24 horas, desactívalo y vuelve a activarlo. La cuenta sigue iniciando sesión con Clerk.", style = MaterialTheme.typography.bodySmall)
+        }
+        if(entitlement.status=="MANUAL_ACTIVE") {
+            Text("Acceso de tu cuenta activo hasta ${date(entitlement.expiresAt)}")
+        }
+        val accountAccessMessage by vm.accessMessage.collectAsStateWithLifecycle()
+        OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso de mi cuenta")}
+        if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {
+            Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";else->"Estado: activa el acceso de desarrollo"})
+            Text("Google Play deshabilitado. Puedes probar todas las funciones con datos reales, sin realizar compras.")
+            Text("Servidor de estadísticas: ${BuildConfig.BILLING_API_URL.ifBlank { "pendiente de configurar" }}",style=MaterialTheme.typography.bodySmall)
+            Text("Para contribuir: Ajustes → Cuenta y estadísticas → elige tu ciudad y acepta la contribución. Las ofertas simuladas no se envían al mercado.")
+            PrivacyPolicyLink(vm)
+            return@Page
         }
         Text("Análisis de ofertas, finanzas y herramientas completas. Plan mensual o anual; precios y elegibilidad proporcionados por Google Play.")
         val statusLabel = when(entitlement.status) {
             "DEVELOPMENT" -> "Premium de desarrollo (sin compra)"
+            "MANUAL_ACTIVE" -> "Acceso de tu cuenta activo"
             "SUBSCRIPTION_STATE_ACTIVE" -> "Activa"
             "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" -> "En período de gracia; revisa tu forma de pago"
             "SUBSCRIPTION_STATE_CANCELED" -> "Renovación cancelada; consulta tu vigencia"

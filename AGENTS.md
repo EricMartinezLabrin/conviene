@@ -5,7 +5,8 @@
 - `core/`: Android-independent Kotlin models, profitability rules, offer parsers, and tracking. JVM tests live in `src/test/kotlin/`.
 - `app/`: Android app (`com.fadetechs.conviene`) using Compose, Hilt, Room, DataStore, accessibility, and local OCR. Sources are in `src/main/kotlin/`, resources in `src/main/res/`, unit tests in `src/test/`, and device tests in `src/androidTest/`.
 - `server/`: Ktor API, Google Play verification, and PostgreSQL persistence; tests in `src/test/kotlin/`.
-- `docs/`: production setup, validation evidence, API contracts, and anonymous screenshots under `docs/images/`. Administrative routes in `docs/CONTRATO_ADMIN.md` are proposed, not implemented. No React frontend exists yet.
+- `admin/`: React/TypeScript/Vite and Material UI market administration; `npm ci`, `npm test`, `npm run build` from this directory.
+- `docs/`: setup, validation, contracts, and anonymous screenshots. Market and commercial administration routes are implemented; manual sales, access grants and role scopes are in `CONTRATO_ADMIN.md`. See `MERCADO.md` and `openapi-market.json`.
 
 ## Build, Test, and Development Commands
 
