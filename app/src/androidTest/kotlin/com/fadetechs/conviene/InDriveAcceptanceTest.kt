@@ -143,6 +143,7 @@ class InDriveAcceptanceTest {
         compose.runOnIdle { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
         compose.waitUntil(5000) { vm.config.value.enabled == setOf(Platform.INDRIVE) }
         compose.onNodeWithTag("nav_settings").performClick()
+        compose.onNodeWithContentDescription("Opciones de reglas").performScrollTo().performClick()
         compose.onNodeWithText("Ajustes avanzados").performClick()
         for(tag in listOf("indrive_payment_CARD", "indrive_payment_SPEI", "indrive_service_DELIVERY", "indrive_service_RIDE_PLUS")) {
             compose.onNodeWithTag(tag).performScrollTo().assertIsOn().performClick()
@@ -151,6 +152,7 @@ class InDriveAcceptanceTest {
         compose.waitUntil(5000) { vm.config.value.inDrivePayments == setOf(PaymentMethod.CASH) && vm.config.value.inDriveServices == setOf(ServiceType.RIDE) }
         compose.onNodeWithTag("nav_home").performClick()
         compose.onNodeWithTag("nav_settings").performClick()
+        compose.onNodeWithContentDescription("Opciones de reglas").performScrollTo().performClick()
         compose.onNodeWithText("Ajustes avanzados").performClick()
         compose.onNodeWithTag("indrive_payment_CASH").performScrollTo().assertIsOn()
         compose.onNodeWithTag("indrive_payment_SPEI").performScrollTo().assertIsOff()

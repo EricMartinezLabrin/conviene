@@ -41,17 +41,20 @@ class AndroidAcceptanceTest {
         }
         compose.onNodeWithTag("nav_home").performClick()
         screenshot("home")
-        compose.onNodeWithText("Revisar").performScrollTo().performClick()
+        compose.onNodeWithText("Permisos").performScrollTo().performClick()
         compose.onNode(hasText("Overlay:", substring = true)).performScrollTo().assertIsDisplayed()
+        device.pressBack()
+        compose.waitForIdle()
         compose.onNodeWithTag("nav_history").performClick()
-        compose.onNode(hasText("Finanzas ·", substring = true)).assertIsDisplayed()
+        compose.onNodeWithTag("finance_heading").assertIsDisplayed()
         screenshot("finances")
-        compose.onNodeWithTag("nav_parking").performClick()
-        compose.onNodeWithText("¿Dónde estacioné?").assertIsDisplayed()
+        compose.onNodeWithTag("nav_market").performClick()
+        compose.onNodeWithText("¿Dónde estacioné?").performScrollTo().assertIsDisplayed()
         screenshot("parking")
         compose.onNodeWithTag("nav_settings").performClick()
         compose.onNodeWithText("Vehículo y reglas").assertIsDisplayed()
         screenshot("settings")
+        compose.onNodeWithContentDescription("Opciones de reglas").performScrollTo().performClick()
         compose.onNodeWithText("Ajustes avanzados").performClick()
         compose.onNodeWithText("Guardar configuración").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("nav_premium").performClick()
@@ -93,8 +96,8 @@ class AndroidAcceptanceTest {
         runBlocking { prefs.saveConfig(config); prefs.setScreenReadingConsent(false) }
         try {
             compose.onNodeWithTag("nav_home").performClick()
-            compose.waitUntil(5000) { compose.onAllNodesWithText("Simular oferta sin suscripción").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Simular oferta sin suscripción").performScrollTo().performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Probar tarjeta flotante (Simular oferta)").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Probar tarjeta flotante (Simular oferta)").performScrollTo().performClick()
             val device = UiDevice.getInstance(instrumentation)
             assertTrue("Native overlay did not appear", device.wait(Until.hasObject(By.textContains("PRUEBA ·")), 10_000))
             device.findObject(By.text("Detalle")).click()

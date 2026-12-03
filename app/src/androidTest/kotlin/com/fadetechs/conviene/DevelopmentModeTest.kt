@@ -28,7 +28,7 @@ class DevelopmentModeTest {
         assumeFalse(BuildConfig.PLAY_BILLING_ENABLED)
         assertTrue(android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("192.168.1.4"))
         compose.onNodeWithTag("nav_premium").performClick()
-        compose.onNodeWithText("Google Play deshabilitado. Puedes probar todas las funciones con datos reales, sin realizar compras.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Google Play deshabilitado · Sin compras").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("dev_premium").performScrollTo().performClick()
         val prefs=Preferences(ApplicationProvider.getApplicationContext())
         compose.waitUntil(5000) {runBlocking {prefs.entitlement.first().status=="DEVELOPMENT"}}

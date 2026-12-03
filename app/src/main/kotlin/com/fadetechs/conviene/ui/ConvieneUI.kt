@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.*
@@ -43,16 +44,16 @@ private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 private fun date(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(dateFormat)
 private fun day(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 private fun money(amount: BigDecimal?, country: Country) = amount?.money(country)?.toPlainString()?.let { "${country.currency} $it" } ?: "—"
-private fun Level.color() = when(this) { Level.HIGH -> Color(0xff10b981); Level.MEDIUM -> Color(0xfff59e0b); Level.LOW -> Color(0xffef4444); Level.UNKNOWN -> Color(0xff94a3b8) }
+private fun Level.color() = when(this) { Level.HIGH -> AppColors.green; Level.MEDIUM -> AppColors.orange; Level.LOW -> AppColors.red; Level.UNKNOWN -> AppColors.muted }
 private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.').toBigDecimalOrNull() ?: throw IllegalArgumentException("Usa números sin separador de miles; ejemplo: 24.50")
 
 @Composable private fun Page(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
 }
 @Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, AppColors.line),
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, AppColors.line),
         colors = CardDefaults.cardColors(containerColor = AppColors.panel), elevation = CardDefaults.cardElevation(0.dp)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 /** The public URL comes from the build (-PprivacyPolicyUrl); release tasks refuse to build without it. */
@@ -62,13 +63,13 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     if (url.startsWith("https://")) TextButton({
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { vm.error.value = "No se pudo abrir la política de privacidad" }
     }, modifier = Modifier.testTag("privacy_policy")) { Text("Política de privacidad") }
-    else Text("Política de privacidad pendiente de publicar: esta compilación no tiene URL configurada.",
+    else Text("Política de privacidad no disponible",
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("privacy_policy_missing"))
 }
 @Composable private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleLarge)
 @Composable private fun Field(label: String, value: String, change: (String) -> Unit, numeric: Boolean = true) {
     OutlinedTextField(value, change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = RoundedCornerShape(8.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = AppColors.line),
+        shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = AppColors.line),
         keyboardOptions = KeyboardOptions(keyboardType = if(numeric) KeyboardType.Decimal else KeyboardType.Text))
 }
 @Composable private fun Choices(values: List<String>, current: Int, change: (Int) -> Unit) {
@@ -77,12 +78,18 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ConvieneUI(vm: AppViewModel, activity: ComponentActivity, requestOverlay: () -> Unit, requestAccessibility: () -> Unit,
     requestNotifications: () -> Unit, requestLocation: () -> Unit, startCapture: () -> Unit) {
     val config by vm.config.collectAsStateWithLifecycle()
     val ledger by vm.ledger.collectAsStateWithLifecycle()
     val entitlement by vm.entitlement.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val consent by vm.prefs.marketConsent.collectAsStateWithLifecycle(initialValue=ContributionConsent(false,null))
+    val regions by vm.prefs.marketRegions.collectAsStateWithLifecycle(initialValue=initialRegions)
+    var premiumSheet by rememberSaveable { mutableStateOf(false) }
+    var migrationSheet by rememberSaveable { mutableStateOf(false) }
+    val city=regions.firstOrNull {it.id==consent.regionId && it.country==config.country}?.name ?: "Ciudad sin elegir"
     val nav = rememberNavController()
     var edit by remember { mutableStateOf<Editor?>(null) }
     var deletion by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -91,28 +98,39 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     LaunchedEffect(requestedTrip, ledger.trips) {
         requestedTrip?.let { id -> ledger.trips.firstOrNull { it.id == id }?.let { edit = Editor("trip", trip = it); vm.editTripId.value = null } }
     }
-    Scaffold(bottomBar = {
-        NavigationBar(containerColor = AppColors.canvas, tonalElevation = 0.dp, modifier = Modifier.border(BorderStroke(1.dp, AppColors.line))) {
-            listOf("home" to "Inicio", "history" to "Finanzas", "parking" to "Auto", "settings" to "Ajustes", "premium" to "Premium").forEach { (route, label) ->
-                val accent = when(route) { "home" -> AppColors.green; "history" -> AppColors.orange; "parking" -> AppColors.blue; "settings" -> AppColors.lilac; else -> AppColors.pink }
-                NavigationBarItem(entry?.destination?.route == route, { nav.navigate(route) { popUpTo("home"); launchSingleTop = true } },
-                    modifier = Modifier.testTag("nav_$route"),
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = accent, selectedTextColor = AppColors.cream,
-                        indicatorColor = accent.copy(alpha = 0.1f), unselectedIconColor = AppColors.muted, unselectedTextColor = AppColors.muted),
-                    icon = { Icon(when(route) { "home" -> Icons.Filled.Radar; "history" -> Icons.Filled.AccountBalanceWallet; "parking" -> Icons.Filled.DirectionsCar; "settings" -> Icons.Filled.Tune; else -> Icons.Filled.WorkspacePremium }, null) },
-                    label = { Text(label, fontSize = 12.sp) })
+    Scaffold(
+        modifier=if(premiumSheet||migrationSheet||edit!=null)Modifier.clearAndSetSemantics{}else Modifier,
+        containerColor=AppColors.canvas,
+        topBar={ConvieneTopBar(config,city,entitlement,{migrationSheet=true},{premiumSheet=true})},
+        bottomBar={
+            NavigationBar(containerColor=AppColors.canvas,tonalElevation=0.dp,modifier=Modifier.border(BorderStroke(1.dp,AppColors.line))) {
+                listOf("home" to "Radar","history" to "Finanzas","market" to "Mercado","settings" to "Reglas").forEach {(route,label)->
+                    NavigationBarItem(
+                        selected=entry?.destination?.route==route,
+                        onClick={nav.navigate(route){popUpTo("home");launchSingleTop=true}},
+                        modifier=Modifier.testTag("nav_$route"),
+                        colors=NavigationBarItemDefaults.colors(selectedIconColor=AppColors.green,selectedTextColor=AppColors.green,indicatorColor=AppColors.surface,unselectedIconColor=AppColors.muted,unselectedTextColor=AppColors.muted),
+                        icon={Icon(when(route){"home"->Icons.Filled.Radar;"history"->Icons.Filled.AccountBalanceWallet;"market"->Icons.Filled.Explore;else->Icons.Filled.Tune},null)},
+                        label={Text(label,style=MaterialTheme.typography.labelSmall)}
+                    )
+                }
             }
         }
-    }) { padding ->
+    ) {padding->
         Box(Modifier.padding(padding)) {
-            NavHost(nav, "home") {
-                composable("home") { Home(vm, config, ledger, entitlement, { nav.navigate("settings") }, { edit = it }, requestOverlay, requestAccessibility, requestNotifications, startCapture) }
-                composable("history") { History(config, ledger, { edit = it }, { id, kind -> deletion = id to kind }) }
-                composable("settings") { SettingsPage(vm, config) }
-                composable("parking") { ParkingPage(vm, activity, requestLocation) }
-                composable("premium") { PremiumPage(vm, activity, entitlement) }
+            NavHost(nav,"home") {
+                composable("home") {Home(vm,config,ledger,entitlement,{nav.navigate("settings")},{edit=it},requestOverlay,requestAccessibility,requestNotifications,startCapture)}
+                composable("history") {History(config,ledger,{edit=it},{id,kind->deletion=id to kind})}
+                composable("market") {MarketAndParking(vm,config,activity,requestLocation)}
+                composable("settings") {SettingsPage(vm,config)}
             }
         }
+    }
+    if(premiumSheet) ModalBottomSheet(onDismissRequest={premiumSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
+        Box(Modifier.fillMaxHeight(.9f)) {PremiumPage(vm,activity,entitlement)}
+    }
+    if(migrationSheet) ModalBottomSheet(onDismissRequest={migrationSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
+        MigrationDetails(vm){migrationSheet=false}
     }
     edit?.let { editor -> RecordEditor(editor, config, vm, onDismiss = { edit = null }) }
     deletion?.let { (id, kind) -> AlertDialog(onDismissRequest = { deletion = null }, title = { Text("¿Eliminar registro?") }, text = { Text("Esta acción no se puede deshacer.") },
@@ -122,109 +140,10 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
 
 @Composable private fun Home(vm: AppViewModel, config: DriverConfig, ledger: Ledger, entitlement: Entitlement, settings: () -> Unit, edit: (Editor) -> Unit,
     overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit) {
-    val active by vm.radar.active.collectAsStateWithLifecycle()
-    val message by vm.radar.message.collectAsStateWithLifecycle()
-    val evaluations by vm.radar.evaluations.collectAsStateWithLifecycle()
-    val capturing by vm.radar.capturing.collectAsStateWithLifecycle()
-    val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle()
-    val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle()
-    val consent by vm.screenReadingConsent.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var permissionsExpanded by rememberSaveable { mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while(true) { delay(1000); now = System.currentTimeMillis() } }
-    val today = day(now)
-    val trips = ledger.trips.filter { it.evaluation.offer.country == config.country && day(it.finishedAt ?: it.evaluation.offer.timestamp) == today }
-    val expenses = ledger.expenses.filter { it.country == config.country && day(it.timestamp) == today }
-    val extras = ledger.extras.filter { it.country == config.country && day(it.timestamp) == today }
-    val report = Finance.summarize(trips, expenses, extras)
-    val shift = ledger.shifts.firstOrNull { it.endedAt == null }
-    Page {
-        PageTitle("Conviene", "RADAR DE VIAJES", AppColors.green)
-        Text("${if(config.country == Country.MX) "México" else "Chile"} · ${config.country.currency} · Análisis local", color = AppColors.muted)
-        if (!config.configured) Panel {
-            Heading("Prepara tu primera oferta")
-            Text("Define vehículo, costos y mínimos. El contenido de otras apps se procesa en este teléfono; no se envían capturas al servidor.")
-            ActionButton(settings) { Text("Configurar vehículo y metas") }
-        }
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if(active) "{ En marcha }" else "{ Tu próxima ruta }", color = AppColors.green, style = MaterialTheme.typography.labelMedium)
-                    Text(if (active) "Radar activo" else "Radar detenido", style = MaterialTheme.typography.headlineSmall)
-                }
-                OutlinedIconButton(onClick = { if(active) vm.stopRadar() else vm.startRadar() }, enabled = config.configured,
-                    modifier = Modifier.size(72.dp).testTag("radar_control"),
-                    border = BorderStroke(2.dp, Brush.linearGradient(if(active) listOf(MaterialTheme.colorScheme.error, AppColors.orange) else listOf(Color(0xff0ae448), AppColors.green))),
-                    colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = if(active) MaterialTheme.colorScheme.error else AppColors.cream)) {
-                    Icon(if(active) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                        contentDescription = if(active) "Detener radar" else "Iniciar radar", modifier = Modifier.size(36.dp))
-                }
-            }
-            Text(message, color = AppColors.muted, style = MaterialTheme.typography.bodySmall)
-            Text("Una oferta visible. Todos los datos para decidir.", style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton({ vm.startRadar(true) }, enabled = config.configured) { Text("Simular oferta sin suscripción") }
-            if (!entitlement.permitsAnalysis(now)) Text("Activa tu prueba desde Premium para analizar ofertas reales.", color = MaterialTheme.colorScheme.primary)
-        }
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Permisos y lectura", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton({ permissionsExpanded = !permissionsExpanded }) { Text(if(permissionsExpanded) "Ocultar" else "Revisar") }
-            }
-            Text(if(consent && Settings.canDrawOverlays(context) && accessibilityEnabled(context)) "Permisos principales concedidos" else "Revisa los permisos para ver las ofertas", color = AppColors.muted, style = MaterialTheme.typography.bodySmall)
-            if(permissionsExpanded) {
-                Text("Con el radar activo, accesibilidad lee texto y, en Android 11 o superior, puede tomar capturas de las plataformas habilitadas para analizarlas en el teléfono. No se guardan ni se envían imágenes. La captura manual autorizada está disponible como alternativa.")
-                Text(if(nativeCapture) "Captura por accesibilidad habilitada" else "Captura por accesibilidad no disponible; usa la alternativa manual o reactiva el servicio")
-                Text("Lectura: $ocrStatus", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(overlay) { Text("Overlay: ${if(Settings.canDrawOverlays(context)) "concedido" else "pendiente"}") }
-                OutlinedButton(accessibility) { Text("Accesibilidad: ${if(accessibilityEnabled(context)) "concedida" else "pendiente"}") }
-                OutlinedButton(notifications) { Text("Permitir notificaciones") }
-                OutlinedButton(capture, enabled = active && !capturing) { Text(if(capturing) "OCR activo" else "Autorizar sesión OCR") }
-            }
-            if(consent) {
-                Text("Aviso de lectura aceptado. Puedes retirarlo cuando quieras; el radar y la captura se detienen.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton({ vm.revokeScreenReadingConsent() }, modifier = Modifier.testTag("revoke_screen_reading")) { Text("Retirar consentimiento de lectura") }
-            } else Text("Aviso de lectura pendiente: se muestra al pulsar Accesibilidad. Sin aceptarlo no se lee ni se captura la pantalla.", style = MaterialTheme.typography.bodySmall)
-        }
-        evaluations.forEach { EvaluationPanel(it.evaluation) }
-        Panel {
-            Text("{ Tu día en números }", color = AppColors.orange, style = MaterialTheme.typography.labelLarge)
-            MetricTile("Utilidad estimada", money(report.estimatedNet, config.country), color = AppColors.green)
-            Text("Meta diaria: ${money(config.dailyGoal, config.country)}", color = AppColors.muted)
-            LinearProgressIndicator(progress = { if(config.dailyGoal.signum() > 0) report.estimatedNet.divide(config.dailyGoal, java.math.MathContext.DECIMAL64).toFloat().coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
-            Text("Por km: ${money(report.perKm, config.country)} · Por hora en viaje: ${money(report.perHour, config.country)}")
-            Text("Completados: ${report.completedTrips} · Evaluados hoy: ${ledger.offers.count { it.offer.country == config.country && day(it.offer.timestamp) == today }}")
-            Text("Energía estimada: ${money(trips.filter { it.status == TripStatus.COMPLETED }.fold(BigDecimal.ZERO) { a,t -> a + (t.evaluation.energyCost ?: BigDecimal.ZERO) }, config.country)}")
-        }
-        Panel {
-            Text(if(shift == null) "Jornada sin iniciar" else "Jornada activa · ${(now - shift.startedAt) / 60_000} min")
-            val shiftTrips = if(shift == null) emptyList() else ledger.trips.filter { it.shiftId == shift.id }
-            val measuredMillis = shiftTrips.sumOf { t ->
-                val start = t.startedAt
-                val end = t.finishedAt ?: now.takeIf { t.status == TripStatus.ACTIVE }
-                if(start != null && end != null && end > start) end - start else 0L
-            }
-            Text("Tiempo registrado en viajes: ${measuredMillis / 60_000} min")
-            Text("Completa los estados En curso y Completado para medirlo; la duración de una oferta es solo una estimación.", style = MaterialTheme.typography.bodySmall)
-            ActionButton({ vm.action { vm.repository.toggleShift() } }) { Text(if(shift == null) "Iniciar turno" else "Finalizar turno") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton({ edit(Editor("expense")) }, enabled = config.configured) { Text("+ Gasto") }
-            ActionButton({ edit(Editor("trip")) }, enabled = config.configured) { Text("+ Viaje") }
-        }
-        OutlinedButton({ edit(Editor("extra")) }, enabled = config.configured) { Text("+ Propina o bono adicional") }
-        Heading("Últimas ofertas")
-        if(ledger.offers.none { it.offer.country == config.country }) Text("Todavía no hay ofertas guardadas. Aparecerán al detectar una solicitud de viaje.", color = AppColors.muted)
-        ledger.offers.filter { it.offer.country == config.country }.take(10).forEach { value -> Panel {
-            Text("${value.offer.platform.label} · ${date(value.offer.timestamp)}")
-            Text("${value.level.label()} · ${money(value.offeredPerKm, config.country)}/km", color = value.level.color())
-            if(!value.ratedOnOfferedPayment) Text("Semáforo histórico calculado sobre utilidad neta")
-            TextButton({ vm.action { vm.repository.pending(value) } }) { Text("Guardar viaje pendiente") }
-        } }
-    }
+    RadarScreen(vm,config,ledger,entitlement,settings,edit,overlay,accessibility,notifications,capture)
 }
 
-@Composable private fun EvaluationPanel(value: Evaluation) = Panel {
+@Composable internal fun EvaluationPanel(value: Evaluation) = Panel {
     Text("${value.offer.platform.label} · Oferta ${money(value.offer.fare, value.offer.country)}")
     Text("${if(value.offer.simulated) "SIMULACIÓN · " else ""}${value.level.label()}", color = value.level.color(), fontWeight = FontWeight.Bold)
     Heading("${money(value.offeredPerKm, value.offer.country)}/km")
@@ -324,7 +243,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     var raw by remember { mutableStateOf(value.toPlainString()) }
     var invalid by remember { mutableStateOf(false) }
     OutlinedTextField(raw, { raw = it; val parsed = it.replace(',', '.').toBigDecimalOrNull(); invalid = parsed == null; change(parsed ?: BigDecimal("-1")) },
-        label = { Text(label) }, isError = invalid, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
+        label = { Text(label) }, isError = invalid, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = AppColors.line), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
 }
 @Composable private fun DoubleField(label: String, value: Double, change: (Double) -> Unit) {
@@ -334,6 +253,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
 
 data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense? = null, val extra: ExtraIncome? = null)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun RecordEditor(editor: Editor, config: DriverConfig, vm: AppViewModel, onDismiss: () -> Unit) {
     val trip = editor.trip
     var amount by remember { mutableStateOf((trip?.finalIncome ?: editor.expense?.amount ?: editor.extra?.amount)?.toPlainString() ?: "") }
@@ -350,9 +270,10 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
     var service by remember { mutableStateOf(trip?.evaluation?.offer?.serviceType ?: ServiceType.UNKNOWN) }
     var status by remember { mutableStateOf(trip?.status ?: TripStatus.COMPLETED) }
     var at by remember { mutableStateOf(date(trip?.finishedAt ?: if(trip?.status == TripStatus.ACTIVE || trip?.status == TripStatus.PENDING) System.currentTimeMillis() else trip?.evaluation?.offer?.timestamp ?: editor.expense?.timestamp ?: editor.extra?.timestamp ?: System.currentTimeMillis())) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(when(editor.kind) { "trip" -> "Viaje"; "expense" -> "Gasto"; else -> "Ingreso adicional" }) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${config.country.currency} · No incluyas aquí reembolsos de peajes como ingreso. Evita registrar propinas ya incluidas en el viaje.")
+    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Text(when(editor.kind){"trip"->"Registrar viaje";"expense"->"Registrar gasto";else->"Propina o bono"},style=MaterialTheme.typography.titleLarge)
+            Text("${config.country.currency} · Sin peajes reembolsados ni propinas duplicadas.")
             Field(if(editor.kind == "trip") "Ingreso final recibido (sin comisión)" else "Importe", amount, { amount = it })
             Field("Fecha: yyyy-MM-dd HH:mm", at, { at = it }, false)
             if(editor.kind == "trip") {
@@ -379,8 +300,10 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                 }
             }
             Field("Notas", notes, { notes = it }, false)
-        } },
-        confirmButton = { TextButton({ vm.action {
+
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+                TextButton(onDismiss){Text("Cancelar")}
+                TextButton({ vm.action {
             val timestamp = LocalDateTime.parse(at, dateFormat).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             require(timestamp <= System.currentTimeMillis() + 60_000) { "La fecha no puede estar en el futuro" }
             when(editor.kind) {
@@ -408,7 +331,11 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                 }
             }
             onDismiss()
-        } }) { Text("Guardar") } }, dismissButton = { TextButton(onDismiss) { Text("Cancelar") } })
+        } }) { Text("Guardar") }
+            }
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
 }
 
 @Composable private fun History(config: DriverConfig, ledger: Ledger, edit: (Editor) -> Unit, delete: (String, String) -> Unit) {
@@ -425,42 +352,14 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
     val extras = ledger.extras.filter { it.country == config.country && included(it.timestamp) }
     val report = Finance.summarize(trips, expenses, extras)
     Page {
-        PageTitle("Finanzas · ${config.country.currency}", "CADA KILÓMETRO CUENTA", AppColors.orange)
+        Text("Finanzas",Modifier.testTag("finance_heading"),style=MaterialTheme.typography.headlineMedium)
         Choices(listOf("Hoy", "Semana", "Mes", "Personalizado"), range) { range = it }
         if(range == 3) {
             Field("Desde yyyy-MM-dd", fromText, { fromText = it }, false); Field("Hasta yyyy-MM-dd", toText, { toText = it }, false)
             if(from == null || to == null || from.isAfter(to)) Text("Revisa el rango de fechas", color = MaterialTheme.colorScheme.error)
         }
-        Panel {
-            MetricTile("Ingresos recibidos", money(report.income, config.country), color = AppColors.cream)
-            Text("Costos estimados: ${money(report.estimatedCosts, config.country)}", color = AppColors.muted)
-            MetricTile("Utilidad estimada", money(report.estimatedNet, config.country), color = AppColors.green)
-            HorizontalDivider()
-            Text("Gastos registrados: ${money(report.expenses, config.country)}")
-            MetricTile("Resultado de caja", money(report.cashNet, config.country), color = AppColors.orange)
-            Text("Son dos perspectivas distintas: los gastos reales no se restan otra vez de la utilidad estimada.", style = MaterialTheme.typography.bodySmall)
-            Text("${report.completedTrips} viajes completados · ${"%.1f".format(report.totalKm)} km · ${if(report.completeDurations) "${report.totalMinutes.toInt()} min" else "Duración incompleta"}")
-            if(!report.completeDurations) Text("Solo se suman los minutos conocidos. Pago por hora no disponible: hay viajes sin duración.", style = MaterialTheme.typography.bodySmall)
-            Text("${money(report.perKm, config.country)}/km · ${money(report.perHour, config.country)}/h en viaje")
-        }
-        Heading("Utilidad y costo estimado por día")
-        val days = (trips.map { day(it.finishedAt ?: it.evaluation.offer.timestamp) } + extras.map { day(it.timestamp) }).distinct().sorted()
-        if(days.isEmpty()) Text("Sin viajes completados en este período")
-        else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-            val summaries = days.map { d -> Finance.summarize(trips.filter { day(it.finishedAt ?: it.evaluation.offer.timestamp) == d }, emptyList(), extras.filter { day(it.timestamp) == d }) }
-            val max = summaries.maxOf { maxOf(it.income.toFloat(), it.estimatedCosts.toFloat(), 1f) }
-            days.forEachIndexed { index, d ->
-                val s = summaries[index]
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
-                    Text(money(s.estimatedNet, config.country), fontSize = 10.sp)
-                    Box(Modifier.width(36.dp).height((s.estimatedNet.abs().toFloat() / max * 100).coerceIn(2f, 120f).dp).background(if(s.estimatedNet.signum() >= 0) Color(0xff10b981) else Color(0xffef4444)))
-                    Box(Modifier.width(36.dp).height((s.estimatedCosts.toFloat() / max * 100).coerceIn(2f, 120f).dp).background(Color(0xfff59e0b)))
-                    Text("${d.dayOfMonth}/${d.monthValue}", fontSize = 12.sp)
-                }
-            }
-        }
-        Text("Verde/rojo: utilidad estimada · Ámbar: costos estimados", fontSize = 12.sp)
-        Choices(listOf("Viajes", "Gastos", "Adicionales", "Ofertas"), tab) { tab = it }
+        FinanceOverview(config,ledger,report,to ?: today)
+        Choices(listOf("Viajes", "Gastos", "Bonos", "Ofertas"), tab) { tab = it }
         when(tab) {
             0 -> { if(trips.isEmpty()) Text("Sin viajes registrados"); trips.forEach { t -> Panel {
                 Text("${t.evaluation.offer.platform.label} · ${date(t.finishedAt ?: t.evaluation.offer.timestamp)}")
@@ -487,13 +386,13 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
     }
 }
 
-@Composable private fun ParkingPage(vm: AppViewModel, activity: Activity, requestLocation: () -> Unit) {
+@Composable internal fun ParkingPage(vm: AppViewModel, activity: Activity, requestLocation: () -> Unit) {
     val parking by vm.parking.collectAsStateWithLifecycle()
     var saving by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { saving = false } }
-    Page {
-        PageTitle("¿Dónde estacioné?", "TU AUTO, A MANO", AppColors.blue)
-        Text("Guarda una ubicación manualmente. No seguimos tus recorridos ni enviamos la ubicación al servidor.")
+    ContentCard {
+        Text("¿Dónde estacioné?",style=MaterialTheme.typography.titleLarge)
+        StatePill("Ubicación solo en este teléfono",AppColors.blue)
         ActionButton(requestLocation) { Text("Permitir ubicación al usar la app") }
         ActionButton({ vm.action {
             require(ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) { "Concede ubicación primero" }
@@ -516,11 +415,11 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                 manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
                 Handler(Looper.getMainLooper()).postDelayed({ manager.removeUpdates(listener); if(saving) { saving = false; vm.error.value = "No se obtuvo ubicación; vuelve a intentar" } }, 20_000)
             }
-        } }, enabled = !saving) { Text(if(saving) "Buscando ubicación…" else "Guardar dónde estacioné") }
+        } }, enabled = !saving) { Text(if(saving) "Buscando ubicación…" else "Actualizar ubicación actual") }
         parking?.let { p -> Panel {
             Text("Guardado: ${date(p.savedAt)}")
-            Text("${"%.5f".format(p.latitude)}, ${"%.5f".format(p.longitude)}")
-            OutlinedButton({ runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}(Auto)"))) }.onFailure { vm.error.value = "Instala una aplicación de mapas para navegar" } }) { Text("Abrir en mapas") }
+            Text("${"%.5f".format(p.latitude)}, ${"%.5f".format(p.longitude)}",fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)
+            OutlinedButton({ runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${p.latitude},${p.longitude}?q=${p.latitude},${p.longitude}(Auto)"))) }.onFailure { vm.error.value = "Instala una aplicación de mapas para navegar" } }) { Text("Mapas") }
             TextButton({ vm.action(false) { vm.prefs.saveParking(null) } }) { Text("Borrar ubicación") }
         } } ?: Text("Todavía no has guardado una ubicación")
     }
@@ -535,7 +434,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         PageTitle("Conviene Premium", "MÁS CLARIDAD EN CADA VIAJE", AppColors.pink)
         if(BuildConfig.DEBUG) Panel {
             Text("Premium de desarrollo", fontWeight = FontWeight.Bold)
-            Text("Simula Premium activo durante 24 horas sin Google Play. Radar, paneles y cálculos funcionan normalmente; las estadísticas usan tu servidor de desarrollo y requieren tu consentimiento. Este control no está disponible en release.")
+            Text("24 horas de acceso local · Solo debug")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if(entitlement.status == "DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())) "Acceso dev activo" else "Activar acceso dev", Modifier.weight(1f))
                 Switch(entitlement.status == "DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis()), { enabled ->
@@ -545,7 +444,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                     }
                 }, modifier = Modifier.testTag("dev_premium"))
             }
-            Text("Para renovar las 24 horas, desactívalo y vuelve a activarlo. La cuenta sigue iniciando sesión con Clerk.", style = MaterialTheme.typography.bodySmall)
+            Text("Renovar: desactiva y vuelve a activar.", style = MaterialTheme.typography.bodySmall)
         }
         if(entitlement.status=="MANUAL_ACTIVE") {
             Text("Acceso de tu cuenta activo hasta ${date(entitlement.expiresAt)}")
@@ -555,13 +454,12 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
         if(!BuildConfig.PLAY_BILLING_ENABLED) {
             Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";else->"Estado: activa el acceso de desarrollo"})
-            Text("Google Play deshabilitado. Puedes probar todas las funciones con datos reales, sin realizar compras.")
-            Text("Servidor de estadísticas: ${BuildConfig.BILLING_API_URL.ifBlank { "pendiente de configurar" }}",style=MaterialTheme.typography.bodySmall)
-            Text("Para contribuir: Ajustes → Cuenta y estadísticas → elige tu ciudad y acepta la contribución. Las ofertas simuladas no se envían al mercado.")
+            Text("Google Play deshabilitado · Sin compras")
+            Text("Estadísticas: activación opcional en Cuenta y estadísticas.")
             PrivacyPolicyLink(vm)
             return@Page
         }
-        Text("Análisis de ofertas, finanzas y herramientas completas. Plan mensual o anual; precios y elegibilidad proporcionados por Google Play.")
+        Text("Radar · Finanzas · Herramientas de conducción")
         val statusLabel = when(entitlement.status) {
             "DEVELOPMENT" -> "Premium de desarrollo (sin compra)"
             "MANUAL_ACTIVE" -> "Acceso de tu cuenta activo"
@@ -577,8 +475,8 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         }
         Text("Estado: $statusLabel")
         if(entitlement.expiresAt > 0) Text("Vigencia confirmada: ${date(entitlement.expiresAt)}")
-        Text("Al terminar el acceso podrás consultar tus datos. Para nuevos análisis y registros necesitas una suscripción vigente.")
-        if(plans.isEmpty()) Text("Planes no disponibles. La instalación debe tener acceso a Google Play y a los productos configurados.")
+        Text("Tu historial sigue disponible al vencer el acceso.")
+        if(plans.isEmpty()) Text("Planes no disponibles")
         plans.forEach { plan -> Panel {
             Heading(plan.title); Text(plan.price)
             Text(if(plan.hasTrial) "Incluye el periodo gratuito indicado si Google Play confirma tu elegibilidad." else "Sin prueba gratuita disponible para esta oferta.")
@@ -587,7 +485,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         if(message.isNotBlank()) Text(message)
         OutlinedButton({ vm.subscriptions.connect() }, enabled = !busy) { Text(if(busy) "Verificando…" else "Restaurar / verificar compras") }
         TextButton({ runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions?sku=conviene_premium&package=${activity.packageName}"))) }.onFailure { vm.error.value = "No se pudo abrir Google Play" } }) { Text("Administrar o cancelar en Google Play") }
-        Text("Sin conexión: hasta 24 horas desde la última verificación, sin superar el vencimiento confirmado. Cancelar detiene la renovación; no elimina tus datos.", style = MaterialTheme.typography.bodySmall)
+        Text("Acceso sin conexión: hasta 24 h, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
         PrivacyPolicyLink(vm)
     }
     selected?.let { plan -> AlertDialog(onDismissRequest = { selected = null }, title = { Text("Suscripción ${plan.title.lowercase()}") },

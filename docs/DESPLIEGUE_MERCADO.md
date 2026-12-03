@@ -47,10 +47,20 @@ El archivo `.env` se guarda en la raíz de `conviene`, junto a `.env.example`. E
 
 La configuración de desarrollo preparada usa tu conexión **externa** de PostgreSQL, tu instancia Clerk, tu usuario administrador y una clave HMAC aleatoria propia. Las compras están apagadas mediante `BILLING_ENABLED=false`: puedes probar cuentas, panel y estadísticas sin archivos de Google Play. Esto no concede Premium; las rutas de verificación de compras y RTDN responden `503 BILLING_DISABLED`. Para analizar ofertas reales en un APK debug puedes usar Premium de desarrollo dentro de la app.
 
-### Probar todas las funciones sin Google Play
+### Servidor remoto en Dokploy
+
+La API indicada por el titular es `https://conviene-server-gn2kze-52da9a-192-99-168-116.sslip.io`. Android usa esta URL en `billingApiUrl` de `local.properties`; el panel web la usa en `VITE_API_BASE_URL` de `admin/.env.local`. Ambos archivos son locales y no se versionan. Recompilar el APK y el panel después de cambiar la URL; si Vite está abierto, reiniciarlo para recargar las variables.
+
+Comprobar `/health`: debe responder HTTP 200 y `ok`. Un 502 indica que el proxy no logra atender la solicitud desde la API; revisar los logs de ejecución del contenedor y que el dominio apunte al puerto 8080, con `HOST=0.0.0.0` y `PORT=8080`. La raíz `/` no tiene una página web; no sustituye la prueba de `/health`.
+
+Con esta API remota, el teléfono puede usar Wi-Fi o datos móviles; no necesita estar en la red de la PC ni requiere iniciar el backend local. El panel sí se puede ejecutar localmente con `pnpm dev` desde `admin/`. En Dokploy, mantener los orígenes locales del panel en `ADMIN_ORIGINS` y `CLERK_AUTHORIZED_PARTIES`; al publicar el panel, añadir su origen HTTPS exacto. No usar la URL de la API como reemplazo del origen del panel.
+
+La configuración de PostgreSQL sigue en el servidor. El dominio público de la API no reemplaza `JDBC_URL`, `DB_USER` ni `DB_PASSWORD`, y esas credenciales nunca se incluyen en el APK o el panel.
+
+### Alternativa: probar todas las funciones sin Google Play con servidor local
 
 1. Arranca el servidor con el comando siguiente y deja la terminal abierta.
-2. Conecta el teléfono al Wi-Fi de la misma red que tu PC. El APK debug preparado apunta a `http://192.168.1.4:8080`, la dirección privada detectada de esta computadora. Si Windows pregunta por Java, permite el acceso en redes privadas. No necesitas abrir un puerto público del backend.
+2. Conecta el teléfono al Wi-Fi de la misma red que tu PC. Para esta alternativa, cambia `billingApiUrl` a la IP privada actual de tu PC (por ejemplo `http://192.168.1.4:8080`) y recompila el APK; cambia también `VITE_API_BASE_URL` a `http://localhost:8080` en el panel. Si Windows pregunta por Java, permite el acceso en redes privadas. No necesitas abrir un puerto público del backend.
 3. Instala el APK debug actualizado e inicia sesión con Clerk. En **Premium → Premium de desarrollo**, activa el interruptor: simula una suscripción vigente durante 24 horas. Para renovarlo, desactívalo y vuelve a activarlo.
 4. Configura vehículo, gastos y semáforos; acepta la lectura de pantalla y concede los permisos para probar el radar y los paneles de ofertas reales. La configuración guiada calcula recomendaciones localmente y consulta referencias cuando el servidor está disponible.
 5. En **Ajustes → Cuenta y estadísticas**, selecciona la ciudad y acepta la contribución. Confirma en Mis gastos/Ajustes avanzados si el importe de cada plataforma ya descuenta comisión: los valores sin base identificada no se mezclan con métricas de pago al conductor. Las ofertas reales se guardan en una cola y se sincronizan con el servidor de desarrollo. Las ofertas del botón Simular no se envían al mercado.
@@ -69,7 +79,7 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat -PserverOnly :server:run
 ```
 
-Deja esa terminal abierta. Abre `http://localhost:8080/health`: debe mostrar `ok`. El archivo `.env` de desarrollo ya usa `HOST=0.0.0.0`, de modo que también admite conexiones desde el teléfono en la red local. El panel web local usa `http://localhost:8080`; el APK debug usa la dirección privada de la PC indicada arriba.
+Deja esa terminal abierta. Abre `http://localhost:8080/health`: debe mostrar `ok`. El archivo `.env` de desarrollo ya usa `HOST=0.0.0.0`, de modo que también admite conexiones desde el teléfono en la red local. En este escenario local, el panel debe apuntar a `http://localhost:8080` y el APK a la dirección privada de la PC. Esto no modifica el despliegue remoto.
 
 **El primer arranque con `MARKET_ENABLED=true` crea/migra las tablas de mercado en la base configurada.** La comprobación inicial de conexión hecha para preparar `.env` fue de solo lectura y no aplicó esas migraciones. Si la base ya contiene información importante, respáldala antes de arrancar.
 
