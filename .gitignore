@@ -16,3 +16,5 @@ admin/dist/
 **/.env.local
 **/.env.*.local
 .clerk/
+*/node_modules/*
+.pnpm-store/*
