@@ -63,6 +63,7 @@ val checkReleaseConfiguration by tasks.registering {
 }
 tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseConfiguration) }
 dependencies {
+    implementation("androidx.core:core-ktx:1.16.0")
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.activity:activity-compose:1.10.1")

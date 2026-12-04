@@ -26,6 +26,10 @@ These run JVM checks, build/lint Android, build instrumentation tests, package t
 
 Follow official Kotlin style with four-space indentation, `PascalCase` types, `camelCase` functions/properties, and matching class filenames. Keep financial arithmetic in `BigDecimal` and business rules in `core`; do not infer missing trip data. Preserve unrelated platform adapters when changing Uber or DiDi. Android Lint is configured; no standalone formatter is configured.
 
+## UI & UX Design
+
+Always read the repository-root [DESIGN.md](DESIGN.md) before making any UI or UX change, including small edits. Apply its design guidelines to every interface: Android screens, overlays, notifications, the web admin, and any future UI. Use it to guide colors, typography, spacing, components, interactions, and responsive behavior while preserving functionality and accessibility.
+
 ## Testing Guidelines
 
 Use Kotlin Test/JUnit 4, Ktor test hosting, and Compose/UI Automator for Android. Name files `*Test.kt` and methods descriptively, such as `usesAcceptPriceInsteadOfCounterOffers`. No numeric coverage threshold is configured. Add focused regressions for changed parsing, calculations, authorization, or lifecycle behavior. Execute instrumentation on an explicitly selected test emulator, never the driver's live phone. Distinguish synthetic OCR evidence from live-platform validation.

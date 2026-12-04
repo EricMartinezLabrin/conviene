@@ -1,44 +1,126 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {makeApi} from './api.ts';
-import {recentDayFilters} from './analytics.ts';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeApi } from "./api.ts";
+import { recentDayFilters } from "./analytics.ts";
+import { activityDays, pagesFor } from "./dashboard.ts";
 
-test('trend includes today UTC, including exactly at midnight, and preserves cohort filters',()=>{
- for(const now of ['2026-12-04T00:00:00Z','2026-12-04T23:59:59Z']) {
-  const rows=recentDayFilters({platform:'DIDI',regionId:'mx-tampico'},new Date(now));
-  assert.equal(rows.length,7);
-  assert.equal(new Date(rows[0].from).toISOString(),'2026-11-28T00:00:00.000Z');
-  assert.equal(new Date(rows[6].from).toISOString(),'2026-12-04T00:00:00.000Z');
-  assert.equal(new Date(rows[6].until).toISOString(),'2026-12-05T00:00:00.000Z');
-  rows.forEach((row,i)=>{assert.equal(row.until-row.from,86400000);if(i)assert.equal(rows[i-1].until,row.from)});
-  assert.equal((rows[0] as Record<string,unknown>).platform,'DIDI');
-  assert.equal((rows[0] as Record<string,unknown>).regionId,'mx-tampico');
- }
+test("dashboard navigation preserves role scopes and hides global data from commercial staff", () => {
+  const pages = (role: "SUPERADMIN" | "LEADER" | "SELLER") =>
+    pagesFor({ subject: "user_test", role, country: "MX" }).map((p) => p.id);
+  assert.ok(pages("SUPERADMIN").includes("receipts"));
+  assert.ok(pages("SUPERADMIN").includes("audit"));
+  assert.ok(pages("LEADER").includes("country"));
+  assert.ok(pages("LEADER").includes("team"));
+  for (const role of ["LEADER", "SELLER"] as const)
+    for (const globalPage of [
+      "receipts",
+      "operations",
+      "policy",
+      "regions",
+      "audit",
+    ])
+      assert.ok(!pages(role).includes(globalPage));
+  assert.ok(!pages("SELLER").includes("team"));
+  assert.deepEqual(pages("SELLER"), ["overview", "sales", "customers"]);
 });
 
-test('rejects insecure and credential-bearing API endpoints',()=>{
- for(const base of ['http://api.example.com','https://user:pass@example.com','https://example.com?secret=1']) assert.throws(()=>makeApi(base,async()=>'token'));
+test("dashboard activity counts loaded non-voided records without treating money as a shared currency", () => {
+  const today = new Date(2026, 11, 4, 12);
+  const days = activityDays(
+    [
+      { createdAt: +today },
+      { createdAt: +today, voidedAt: +today },
+      { createdAt: +new Date(2026, 11, 3, 23, 59) },
+      { createdAt: +new Date(2026, 10, 1) },
+    ],
+    today,
+  );
+  assert.equal(days.length, 7);
+  assert.equal(days[6].count, 1);
+  assert.equal(days[5].count, 1);
+  assert.equal(
+    days.reduce((n, d) => n + d.count, 0),
+    2,
+  );
 });
-test('requires a fresh session and never sends unauthenticated requests',async()=>{
- const api=makeApi('https://example.com',async()=>null);
- await assert.rejects(()=>api('/v1/admin/market/health'),/Inicia sesión/);
+
+test("trend includes today UTC, including exactly at midnight, and preserves cohort filters", () => {
+  for (const now of ["2026-12-04T00:00:00Z", "2026-12-04T23:59:59Z"]) {
+    const rows = recentDayFilters(
+      { platform: "DIDI", regionId: "mx-tampico" },
+      new Date(now),
+    );
+    assert.equal(rows.length, 7);
+    assert.equal(
+      new Date(rows[0].from).toISOString(),
+      "2026-11-28T00:00:00.000Z",
+    );
+    assert.equal(
+      new Date(rows[6].from).toISOString(),
+      "2026-12-04T00:00:00.000Z",
+    );
+    assert.equal(
+      new Date(rows[6].until).toISOString(),
+      "2026-12-05T00:00:00.000Z",
+    );
+    rows.forEach((row, i) => {
+      assert.equal(row.until - row.from, 86400000);
+      if (i) assert.equal(rows[i - 1].until, row.from);
+    });
+    assert.equal((rows[0] as Record<string, unknown>).platform, "DIDI");
+    assert.equal((rows[0] as Record<string, unknown>).regionId, "mx-tampico");
+  }
 });
-test('sends bearer token, bounded route and typed body without exposing secrets in URL',async()=>{
- const original=globalThis.fetch;
- try {
-  globalThis.fetch=async(input,init)=>{
-   assert.equal(input,'https://example.com/v1/admin/market/policy');
-   assert.equal((init?.headers as Record<string,string>).Authorization,'Bearer current-token');
-   assert.equal(init?.redirect,'error'); assert.equal(init?.body,JSON.stringify({rawDays:30}));
-   return new Response('{"rawDays":30}',{status:200});
-  };
-  const api=makeApi('https://example.com',async()=>'current-token');
-  assert.deepEqual(await api('/v1/admin/market/policy','PUT',{rawDays:30}),{rawDays:30});
-  await assert.rejects(()=>api('/v1/../secrets'),/Ruta inválida/);
- } finally {globalThis.fetch=original}
+
+test("rejects insecure and credential-bearing API endpoints", () => {
+  for (const base of [
+    "http://api.example.com",
+    "https://user:pass@example.com",
+    "https://example.com?secret=1",
+  ])
+    assert.throws(() => makeApi(base, async () => "token"));
 });
-test('server authorization cannot be bypassed by a visible button',async()=>{
- const original=globalThis.fetch;
- try {globalThis.fetch=async()=>new Response('{}',{status:403});await assert.rejects(()=>makeApi('https://example.com',async()=>'viewer')('/v1/admin/market/policy','PUT',{}),/no tiene permiso/)}
- finally {globalThis.fetch=original}
+test("requires a fresh session and never sends unauthenticated requests", async () => {
+  const api = makeApi("https://example.com", async () => null);
+  await assert.rejects(() => api("/v1/admin/market/health"), /Inicia sesión/);
+});
+test("sends bearer token, bounded route and typed body without exposing secrets in URL", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (input, init) => {
+      assert.equal(input, "https://example.com/v1/admin/market/policy");
+      assert.equal(
+        (init?.headers as Record<string, string>).Authorization,
+        "Bearer current-token",
+      );
+      assert.equal(init?.redirect, "error");
+      assert.equal(init?.body, JSON.stringify({ rawDays: 30 }));
+      return new Response('{"rawDays":30}', { status: 200 });
+    };
+    const api = makeApi("https://example.com", async () => "current-token");
+    assert.deepEqual(
+      await api("/v1/admin/market/policy", "PUT", { rawDays: 30 }),
+      { rawDays: 30 },
+    );
+    await assert.rejects(() => api("/v1/../secrets"), /Ruta inválida/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("server authorization cannot be bypassed by a visible button", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response("{}", { status: 403 });
+    await assert.rejects(
+      () =>
+        makeApi("https://example.com", async () => "viewer")(
+          "/v1/admin/market/policy",
+          "PUT",
+          {},
+        ),
+      /no tiene permiso/,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });

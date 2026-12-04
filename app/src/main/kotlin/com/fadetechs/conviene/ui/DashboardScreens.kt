@@ -110,6 +110,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle()
     val consent by vm.screenReadingConsent.collectAsStateWithLifecycle()
     val offerSounds by vm.prefs.offerSounds.collectAsStateWithLifecycle(initialValue=true)
+    val offerCarAlerts by vm.prefs.offerCarAlerts.collectAsStateWithLifecycle(initialValue=false)
     val context=LocalContext.current
     var permissionSheet by rememberSaveable {mutableStateOf(false)}
     var permissionRevision by remember {mutableIntStateOf(0)}
@@ -157,6 +158,15 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 Switch(checked=offerSounds,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferSounds(enabled)}},modifier=Modifier.semantics {contentDescription="Sonidos del semáforo"})
             }
             if(!config.configured) TextButton(settings){Text("Configurar vehículo y metas")}
+            if(BuildConfig.DEBUG) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Avisos Android Auto · pruebas",style=MaterialTheme.typography.titleSmall)
+                        Text("Permite solicitar un toque en Aceptar de DiDi desde el aviso o respondiendo «aceptar viaje». Nunca acepta por sí solo. La visibilidad en el auto depende de Android Auto.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                    }
+                    Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos Android Auto de pruebas"})
+                }
+            }
             if(message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
         }
         ContentCard {

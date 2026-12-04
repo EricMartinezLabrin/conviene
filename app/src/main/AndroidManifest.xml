@@ -26,5 +26,6 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated local ride offer evaluation overlay" />
         </service>
         <service android:name=".service.CaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <receiver android:name=".service.OfferActionReceiver" android:exported="false" />
     </application>
 </manifest>

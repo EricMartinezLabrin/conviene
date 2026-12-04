@@ -109,6 +109,9 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     private val offerSoundsKey=intPreferencesKey("offer_sounds")
     val offerSounds:Flow<Boolean> = context.preferences.data.map { p -> p[scopedInt(p,offerSoundsKey)] != 0 }.distinctUntilChanged()
     suspend fun saveOfferSounds(enabled:Boolean) { editForAccount { p -> p[scopedInt(p,offerSoundsKey)]=if(enabled) 1 else 0 } }
+    private val offerCarAlertsKey=intPreferencesKey("offer_car_alerts_debug")
+    val offerCarAlerts:Flow<Boolean> = context.preferences.data.map { p -> BuildConfig.DEBUG && p[scopedInt(p,offerCarAlertsKey)] == 1 }.distinctUntilChanged()
+    suspend fun saveOfferCarAlerts(enabled:Boolean) { require(BuildConfig.DEBUG);editForAccount { p -> p[scopedInt(p,offerCarAlertsKey)]=if(enabled) 1 else 0 } }
     private val wizardDraftKey=stringPreferencesKey("wizard_draft")
     val wizardDraft:Flow<String?> = context.preferences.data.map {p->p[scoped(p,wizardDraftKey)]}
     suspend fun saveWizardDraft(encoded:String) {codec.decodeFromString<DriverConfig>(encoded);editForAccount {p->p[scoped(p,wizardDraftKey)]=encoded}}

@@ -12,6 +12,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN node -e "const k=process.env.VITE_CLERK_PUBLISHABLE_KEY||'';if(!/^pk_(test|live)_/.test(k))throw Error('VITE_CLERK_PUBLISHABLE_KEY is required');const u=new URL(process.env.VITE_API_BASE_URL);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('VITE_API_BASE_URL must be a public HTTPS API origin');"
 COPY admin/index.html admin/tsconfig.json admin/vite.config.ts ./
 COPY admin/src ./src
+COPY admin/public ./public
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.28-alpine AS runtime
