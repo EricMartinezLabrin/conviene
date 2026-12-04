@@ -1,6 +1,7 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Alert,Box,Button,Stack,Table,TableBody,TableCell,TableHead,TableRow,TextField,Typography} from '@mui/material';
 import type {makeApi,Stats,Health} from './api';
+import {recentDayFilters} from './analytics';
 type Api=ReturnType<typeof makeApi>;
 export function OperationalMetrics({health}:{health:Health}) {
  const lag=health.oldestPendingAt?Math.max(0,Date.now()-health.oldestPendingAt):0;
@@ -8,11 +9,27 @@ export function OperationalMetrics({health}:{health:Health}) {
 }
 export function Trend({api,filter,onError}:{api:Api;filter:Record<string,unknown>;onError:(message:string)=>void}) {
  const [rows,setRows]=useState<Stats[]>([]);const [busy,setBusy]=useState(false);
- async function load(){setBusy(true);try{const end=new Date();end.setUTCHours(0,0,0,0);const filters=Array.from({length:7},(_,i)=>({...filter,from:end.getTime()-(7-i)*86400000,until:end.getTime()-(6-i)*86400000,granularity:'DAY',percentile:50}));setRows(await api<Stats[]>('/v1/analytics/series','POST',filters))}catch(e){onError(String(e))}finally{setBusy(false)}}
+ async function load(){setBusy(true);try{setRows(await api<Stats[]>('/v1/analytics/series','POST',recentDayFilters(filter)))}catch(e){onError(String(e))}finally{setBusy(false)}}
  const valid=rows.map((r,i)=>({x:i,y:r.availability==='AVAILABLE'&&r.median?Number(r.median):null}));const maximum=Math.max(1,...valid.map(r=>r.y??0));
- return <Stack spacing={2}><Typography variant="h5">Tendencia de los últimos siete días cerrados</Typography><Typography color="text.secondary">Cada punto conserva su fuente y muestra. Los días sin evidencia suficiente permanecen vacíos; no se interpolan.</Typography><Button disabled={busy} onClick={()=>void load()}>Consultar tendencia con los filtros actuales</Button>{rows.length>0&&<>
+ return <Stack spacing={2}><Typography variant="h5">Últimos siete días UTC · incluye hoy</Typography><Typography color="text.secondary">Hoy es parcial. Las ofertas comparables se cuentan aunque la muestra sea insuficiente; la tarifa solo se publica con evidencia suficiente.</Typography><Button disabled={busy} onClick={()=>void load()}>Consultar tendencia con los filtros actuales</Button>{rows.length>0&&<>
  <Box component="svg" role="img" aria-label="Mediana diaria; valores y fuentes en la tabla siguiente" viewBox="0 0 700 200" sx={{width:'100%',maxHeight:240,color:'primary.main'}}>{valid.map(({x,y})=>y===null?null:<g key={x}><rect x={x*100+25} y={180-y/maximum*160} width={50} height={y/maximum*160} fill="currentColor"/><text x={x*100+50} y={198} textAnchor="middle" fontSize="13" fill="currentColor">{x+1}</text></g>)}</Box>
  <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Día UTC de inicio','Mediana','Ofertas','Fuente','Estado'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{rows.map((r,i)=><TableRow key={i}><TableCell>{new Date(r.filter!.from).toISOString().slice(0,10)}</TableCell><TableCell>{r.median??'Sin datos'}</TableCell><TableCell>{r.sampleSize}</TableCell><TableCell>{r.source??'Sin fuente'}</TableCell><TableCell>{r.availability}</TableCell></TableRow>)}</TableBody></Table></Box></>}</Stack>
+}
+type Receipts={from:number;until:number;truncated:boolean;groups:{country:string;platform:string;regionId:string;serviceType:string;fareBasis:string;offers:number;latestAt:number}[]};
+const serviceNames:Record<string,string>={UNKNOWN:'Sin identificar',RIDE:'Pasajeros',RIDE_PLUS:'Viaje+',DELIVERY:'Reparto'};
+const basisNames:Record<string,string>={UNKNOWN:'Sin identificar',DRIVER_PAYMENT:'Pago al conductor',GROSS_BEFORE_COMMISSION:'Antes de comisión'};
+export function ReceivedOffers({api,regions}:{api:Api;regions:Region[]}) {
+ const [data,setData]=useState<Receipts|null>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+ useEffect(()=>{let active=true;setBusy(true);api<Receipts>('/v1/admin/market/receipts').then(value=>{if(active)setData(value)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});return()=>{active=false}},[api]);
+ async function refresh(){setBusy(true);setError('');try{setData(await api<Receipts>('/v1/admin/market/receipts'))}catch(e){setError(String(e))}finally{setBusy(false)}}
+ return <Stack spacing={2}><Typography variant="h5">Ofertas recibidas en el servidor</Typography><Typography color="text.secondary">Últimos siete días UTC, incluido hoy. Todos los países y plataformas; independiente de los filtros de mercado. Son ofertas conservadas, no ventas ni referencias publicables.</Typography>
+ {error&&<Alert severity="error">No se pudo consultar la recepción. Verifica que el servidor tenga la versión actual. {error}</Alert>}
+ {data&&<><Typography variant="h6">{data.truncated?'Al menos ':''}{data.groups.reduce((sum,g)=>sum+g.offers,0)} ofertas recibidas</Typography>
+ {data.groups.some(g=>g.fareBasis==='UNKNOWN')&&<Alert severity="warning">Hay ofertas con base de tarifa sin identificar. Se guardaron, pero no se usan para calcular referencias de mercado. Configura la base de tarifa de cada plataforma en Android para los próximos envíos; los registros anteriores conservan su clasificación.</Alert>}
+ {data.truncated&&<Alert severity="info">Se muestran los 500 grupos con más ofertas; el total mostrado es parcial.</Alert>}
+ <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['País','App','Ciudad','Servicio','Base de tarifa','Ofertas','Última oferta'].map(h=><TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead><TableBody>{data.groups.map(g=><TableRow key={[g.country,g.platform,g.regionId,g.serviceType,g.fareBasis].join(':')}><TableCell>{g.country}</TableCell><TableCell>{g.platform}</TableCell><TableCell>{regions.find(r=>r.id===g.regionId)?.name??g.regionId}</TableCell><TableCell>{serviceNames[g.serviceType]??g.serviceType}</TableCell><TableCell>{basisNames[g.fareBasis]??g.fareBasis}</TableCell><TableCell>{g.offers}</TableCell><TableCell>{new Date(g.latestAt).toLocaleString('es-MX')}</TableCell></TableRow>)}</TableBody></Table></Box>
+ {!data.groups.length&&<Alert severity="info">No hay ofertas guardadas en este periodo.</Alert>}</>}
+ <Button disabled={busy} onClick={()=>void refresh()}>{busy?'Consultando recepción…':'Actualizar ofertas recibidas'}</Button></Stack>;
 }
 export interface Region {id:string;country:string;name:string;timeZone:string}
 interface Audit {id:number;actor:string;action:string;resource:string;createdAt:number}

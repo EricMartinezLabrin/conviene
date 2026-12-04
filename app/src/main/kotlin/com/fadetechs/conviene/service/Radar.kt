@@ -128,6 +128,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var overlay: OverlayController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sounds by lazy { OfferSounds(this, scope) }
     private var startJob: Job? = null
     private var observing = false
     override fun onCreate() {
@@ -138,6 +139,10 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     private fun observeSession() {
         if(observing) return
         observing = true
+        scope.launch {
+            combine(radar.evaluations, prefs.offerSounds) { values, enabled -> values to enabled }
+                .collect { (values, enabled) -> sounds.update(values.map { it.evaluation }, enabled) }
+        }
         scope.launch {
             combine(radar.active, radar.evaluations) { active, evaluations ->
                 when {
@@ -219,6 +224,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         stopSelf()
     }
     override fun onDestroy() {
+        sounds.stop()
         val reason = if(radar.active.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
         radar.stop(reason)
         stopForeground(STOP_FOREGROUND_REMOVE)

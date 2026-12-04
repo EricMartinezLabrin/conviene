@@ -1,5 +1,13 @@
 # Mercado, cuentas y planificación financiera
 
+## Recepción y muestras insuficientes
+
+En el administrador, **Mercado → Ofertas recibidas en el servidor** muestra conteos de ofertas conservadas de los últimos siete días UTC, incluido el día actual. Es independiente de los filtros de referencias y conserva las categorías `UNKNOWN`; no publica tarifas ni identifica cuentas. `GET /v1/admin/market/receipts` usa la misma autorización que la salud operativa: administradores y lectores globales existentes; el personal comercial con alcance por país no obtiene acceso global por esta ruta. Devuelve `from`, `until`, `groups` y `truncated`; cada grupo contiene `country`, `platform`, `regionId`, `serviceType`, `fareBasis`, `offers` y `latestAt`. Se limita a los 500 grupos con más ofertas, indicando si el total es parcial.
+
+Las ofertas con base de tarifa desconocida no se mezclan con pagos confirmados. Configurar la base de tarifa en Android afecta próximos envíos, sin reclasificar el historial del servidor. La tendencia incluye hoy (parcial) y los seis días UTC anteriores. Las respuestas sin muestra suficiente conservan los conteos comparables y las exclusiones, sin publicar medianas ni reducir los requisitos de diversidad. Los conteos de recepción y de una consulta pueden diferir por plataforma, servicio, base de tarifa, periodo, muestreo y disponibilidad de distancia/tiempo.
+
+Este cambio requiere desplegar servidor y administrador; no requiere migraciones ni modificar datos existentes. Desplegar primero el servidor mantiene compatibilidad con el administrador anterior. Para revertir, restaurar primero el administrador anterior y luego el servidor anterior.
+
 ## Arquitectura y límites de confianza
 
 ```mermaid

@@ -69,6 +69,31 @@ class MarketStoreTest {
         assertNull(MarketRecommendations.warning(decimal("5000"),store.query(filter)))
         assertFailsWith<IllegalArgumentException> { store.saveReference(provisional.copy(provisional=false),"admin-test") }
     }
+    @Test fun receiptCountsIncludeUnknownButNeverTurnSmallSamplesIntoReferences() {
+        val now=System.currentTimeMillis()
+        val region="cl-valparaiso"
+        val consent=store.consent("receipt-test",ContributionConsent(true,region))
+        val unknown=MarketOffer(UUID.randomUUID().toString(),1,now,region,Country.CL,Platform.UBER,ServiceType.UNKNOWN,FareBasis.UNKNOWN,decimal("1000"),1.0,9.0,2.0,18.0)
+        val known=unknown.copy(eventId=UUID.randomUUID().toString(),serviceType=ServiceType.DELIVERY,fareBasis=FareBasis.DRIVER_PAYMENT)
+        store.ingest("receipt-test",OfferBatch(consent.version!!,listOf(unknown,known)))
+        // Replayed batches do not inflate receipt counts.
+        store.ingest("receipt-test",OfferBatch(consent.version!!,listOf(unknown,known)))
+        val receipts=store.receipts(now).groups.filter {it.regionId==region && it.platform=="UBER"}
+        assertEquals(2,receipts.sumOf {it.offers})
+        assertEquals(1,receipts.single {it.fareBasis=="UNKNOWN"}.offers)
+        store.aggregatePending(48)
+        val day=Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+        val filter=AnalyticsFilter(Country.CL,Platform.UBER,MarketMetric.OFFER_PER_KM,
+            day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),serviceType=ServiceType.DELIVERY)
+        for(scope in listOf(filter,filter.copy(regionId=region))) {
+            val result=store.query(scope)
+            assertEquals(Availability.INSUFFICIENT,result.availability)
+            assertEquals(1,result.sampleSize)
+            assertNull(result.median)
+            assertNull(MarketRecommendations.warning(decimal("10000"),result))
+        }
+        assertEquals(Availability.MISSING,store.query(filter.copy(serviceType=ServiceType.RIDE_PLUS)).availability)
+    }
     @Test fun httpAuthorizationBodyLimitsAndPrivacyBoundary() = testApplication {
         application {
             subscriptionApi({error("Unused billing")},{_,_,_->error("Unused billing")},{false},"com.fadetechs.conviene")
@@ -77,6 +102,9 @@ class MarketStoreTest {
         assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/market/regions").status)
         assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/health"){bearerAuth("synthetic-driver")}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/health"){bearerAuth("synthetic-viewer")}.status)
+        assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/market/receipts").status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/receipts"){bearerAuth("synthetic-driver")}.status)
+        assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/receipts"){bearerAuth("synthetic-admin")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.put("/v1/admin/market/policy"){bearerAuth("synthetic-viewer");setBody("{}");contentType(ContentType.Application.Json)}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/audit?limit=5"){bearerAuth("synthetic-admin")}.status)
         val forbidden=client.post("/v1/analytics/query"){bearerAuth("synthetic-driver");contentType(ContentType.Application.Json);setBody("{\"sql\":\"select * from market.events\"}")}

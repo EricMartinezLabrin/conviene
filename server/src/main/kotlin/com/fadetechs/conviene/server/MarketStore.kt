@@ -22,6 +22,9 @@ data class AggregateKey(val region: String, val country: Country, val platform: 
     val receivedToday:Long=0,val oldestPendingAt:Long?=null,val activeConnections:Int=0,val idleConnections:Int=0,val indexBytes:Long=0)
 @Serializable data class JobHealth(val name: String, val lastSuccess: Long?, val lastFailure: Long?, val errorCode: String?)
 @Serializable data class MarketAudit(val id:Long,val actor:String,val action:String,val resource:String,val createdAt:Long)
+@Serializable data class ReceiptGroup(val country:String,val platform:String,val regionId:String,
+    val serviceType:String,val fareBasis:String,val offers:Long,val latestAt:Long)
+@Serializable data class ReceiptSummary(val from:Long,val until:Long,val groups:List<ReceiptGroup>,val truncated:Boolean)
 
 /** Statistics use their own bounded pool. All transaction ownership remains here, never in HTTP/UI code. */
 class MarketStore(url: String, user: String, password: String, private val ids: ContributorIds) : AutoCloseable {
@@ -350,6 +353,19 @@ class MarketStore(url: String, user: String, password: String, private val ids: 
             number("SELECT coalesce(sum(accepted),0) FROM market.ingest_metrics WHERE bucket>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"),oldest,pool.hikariPoolMXBean.activeConnections,pool.hikariPoolMXBean.idleConnections,
             number("SELECT coalesce(sum(pg_indexes_size(relid)),0) FROM pg_stat_user_tables WHERE schemaname='market'"))
     }
+    /** Operational counts include unclassified offers; they are never market references. */
+    fun receipts(now:Long=System.currentTimeMillis()):ReceiptSummary = transaction(true) { c ->
+        val day=Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+        val from=day.minusDays(6).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val until=day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        c.prepareStatement("SELECT country,platform,region_id,service,basis,count(*),max(observed_at) FROM market.events WHERE observed_day>=? AND observed_day<? GROUP BY country,platform,region_id,service,basis ORDER BY count(*) DESC,country,platform,region_id,service,basis LIMIT 501").use { s ->
+            s.setObject(1,day.minusDays(6));s.setObject(2,day.plusDays(1))
+            s.executeQuery().use { r ->
+                val groups=buildList { while(r.next()) add(ReceiptGroup(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getLong(6),r.getTimestamp(7).time)) }
+                ReceiptSummary(from,until,groups.take(500),groups.size>500)
+            }
+        }
+    }
     fun query(filter: AnalyticsFilter, now: Long = System.currentTimeMillis()): AnalyticsResult {
         filter.validate()
         val deadline=System.nanoTime()+10_000_000_000L
@@ -371,9 +387,12 @@ class MarketStore(url: String, user: String, password: String, private val ids: 
             else -> null
         }
         if(source==null) {
+            val observed=if(filter.regionId==null) readAggregate(filter,deadline=deadline,eligibleRegionsOnly=false) else local
             val provisional=references().filter {filter.hour==null && filter.weekday==null && filter.state==null && filter.until>=now-2*86_400_000L && filter.from<=now && it.published && it.provisional && it.country==filter.country && it.platform==filter.platform && it.metric==filter.metric && it.serviceType==filter.serviceType && it.fareBasis==filter.fareBasis && it.validFrom<=now && it.validUntil>now}.maxByOrNull {it.validFrom}
-            return if(provisional==null) AnalyticsResult(filter,if(local.valid==0L) Availability.MISSING else Availability.INSUFFICIENT,limitations=listOf("No hay una muestra comparable y diversa suficiente."))
-            else AnalyticsResult(filter,Availability.INSUFFICIENT,MarketSource.PROVISIONAL,median=provisional.value,updatedAt=provisional.validFrom,reference=provisional,approximate=false,limitations=listOf("Estimación administrativa, solo para simulación orientativa; no respalda advertencias sobre viabilidad.",provisional.methodology))
+            return if(provisional==null) AnalyticsResult(filter,if(observed.valid==0L && observed.excluded==0L) Availability.MISSING else Availability.INSUFFICIENT,
+                sampleSize=observed.valid,contributors=observed.contributors.lowerBound,excluded=observed.excluded,
+                limitations=listOf("No hay una muestra comparable y diversa suficiente. Los conteos corresponden a los filtros; no se publica una tarifa hasta cumplir los requisitos de calidad."))
+            else AnalyticsResult(filter,Availability.INSUFFICIENT,MarketSource.PROVISIONAL,sampleSize=observed.valid,contributors=observed.contributors.lowerBound,excluded=observed.excluded,median=provisional.value,updatedAt=provisional.validFrom,reference=provisional,approximate=false,limitations=listOf("Estimación administrativa, solo para simulación orientativa; no respalda advertencias sobre viabilidad.",provisional.methodology))
         }
         if(source==MarketSource.EXTERNAL_NATIONAL) return AnalyticsResult(filter,Availability.AVAILABLE,source,median=ref!!.value,updatedAt=ref.validFrom,confidence=ref.confidence,approximate=false,reference=ref,limitations=listOf(ref.methodology),warningPercent=p.warningPercent)
         // National rows already include local observations: merge national excluding the target region to avoid double counting.
@@ -400,7 +419,7 @@ class MarketStore(url: String, user: String, password: String, private val ids: 
         }
         return scale(local,(weight*100000).toLong().coerceAtLeast(1)).merge(scale(rest,((1-weight)*100000).toLong().coerceAtLeast(1)))
     }
-    private fun readAggregate(filter:AnalyticsFilter,exclude:String?=null,deadline:Long):AggregateValue = transaction(true) { c ->
+    private fun readAggregate(filter:AnalyticsFilter,exclude:String?=null,deadline:Long,eligibleRegionsOnly:Boolean=true):AggregateValue = transaction(true) { c ->
         if(System.nanoTime()>deadline)throw MarketFailure(504,"QUERY_TIMEOUT")
         val thresholds=policy(c)
         val clauses=mutableListOf("grain=?","country=?","platform=?","metric=?","basis=?","service=?","bucket_day BETWEEN ? AND ?","bucket>=?","bucket<?")
@@ -415,7 +434,7 @@ class MarketStore(url: String, user: String, password: String, private val ids: 
             s.executeQuery().use { r ->
                 val regional=mutableMapOf<String,AggregateValue>();var count=0
                 while(r.next()) {if(System.nanoTime()>deadline)throw MarketFailure(504,"QUERY_TIMEOUT");require(++count<=100000) {"Reduce el periodo o los filtros"};val region=r.getString("region_id");regional[region]=(regional[region] ?: AggregateValue()).merge(loadValue(r,1))}
-                regional.values.filter {filter.regionId!=null || (it.valid>=thresholds.minimumOffers && it.contributors.lowerBound>=thresholds.minimumAccounts)}.fold(AggregateValue(),AggregateValue::merge)
+                regional.values.filter {!eligibleRegionsOnly || filter.regionId!=null || (it.valid>=thresholds.minimumOffers && it.contributors.lowerBound>=thresholds.minimumAccounts)}.fold(AggregateValue(),AggregateValue::merge)
             }
         }
     }

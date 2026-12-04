@@ -109,6 +109,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle()
     val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle()
     val consent by vm.screenReadingConsent.collectAsStateWithLifecycle()
+    val offerSounds by vm.prefs.offerSounds.collectAsStateWithLifecycle(initialValue=true)
     val context=LocalContext.current
     var permissionSheet by rememberSaveable {mutableStateOf(false)}
     var permissionRevision by remember {mutableIntStateOf(0)}
@@ -148,6 +149,13 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 TextButton({permissionSheet=true},Modifier.testTag("permissions_entry")){Text("Permisos")}
             }
             ActionButton({vm.startRadar(true)},Modifier.fillMaxWidth(),config.configured){Text("Probar tarjeta flotante (Simular oferta)")}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sonidos del semáforo",style=MaterialTheme.typography.titleSmall)
+                    Text("Verde: positivo · Amarillo: neutro · Rojo: negativo",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                }
+                Switch(checked=offerSounds,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferSounds(enabled)}},modifier=Modifier.semantics {contentDescription="Sonidos del semáforo"})
+            }
             if(!config.configured) TextButton(settings){Text("Configurar vehículo y metas")}
             if(message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
         }

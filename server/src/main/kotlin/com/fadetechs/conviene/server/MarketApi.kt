@@ -76,6 +76,7 @@ fun Application.marketApi(store: MarketStore, authenticate: (String?) -> MarketP
         route("/v1/admin/market") {
             get("/me") { val who=call.principal(admin=true); call.respond(MarketMe(who.subject,who.role)) }
             get("/health") { call.principal(admin=true); call.respond(withContext(Dispatchers.IO) { store.health() }) }
+            get("/receipts") { call.principal(admin=true); call.respond(withContext(Dispatchers.IO) { store.receipts() }) }
             get("/audit") {call.principal(admin=true);val before=call.request.queryParameters["before"]?.toLong() ?: Long.MAX_VALUE;val limit=call.request.queryParameters["limit"]?.toInt() ?: 50;call.respond(withContext(Dispatchers.IO){store.auditPage(before,limit)})}
             get("/policy") { call.principal(admin=true); call.respond(withContext(Dispatchers.IO) { store.policy() }) }
             put("/policy") { val who=call.principal(admin=true,write=true); val body=call.marketBody<MarketPolicy>(); withContext(Dispatchers.IO) { store.savePolicy(body,who.subject) }; call.respond(body) }

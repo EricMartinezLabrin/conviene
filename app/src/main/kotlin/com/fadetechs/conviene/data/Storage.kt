@@ -106,6 +106,9 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     val marketControl:Flow<String?> = context.preferences.data.map {p->p[scoped(p,marketControlKey)]}
     suspend fun saveMarketControl(value:String?) {require(value==null || value in setOf("DISABLE","DELETE"));editForAccount {p->val key=scoped(p,marketControlKey);if(value==null)p.remove(key)else p[key]=value}}
     private val appearanceKey=stringPreferencesKey("appearance")
+    private val offerSoundsKey=intPreferencesKey("offer_sounds")
+    val offerSounds:Flow<Boolean> = context.preferences.data.map { p -> p[scopedInt(p,offerSoundsKey)] != 0 }.distinctUntilChanged()
+    suspend fun saveOfferSounds(enabled:Boolean) { editForAccount { p -> p[scopedInt(p,offerSoundsKey)]=if(enabled) 1 else 0 } }
     private val wizardDraftKey=stringPreferencesKey("wizard_draft")
     val wizardDraft:Flow<String?> = context.preferences.data.map {p->p[scoped(p,wizardDraftKey)]}
     suspend fun saveWizardDraft(encoded:String) {codec.decodeFromString<DriverConfig>(encoded);editForAccount {p->p[scoped(p,wizardDraftKey)]=encoded}}

@@ -1,6 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {makeApi} from './api.ts';
+import {recentDayFilters} from './analytics.ts';
+
+test('trend includes today UTC, including exactly at midnight, and preserves cohort filters',()=>{
+ for(const now of ['2026-12-04T00:00:00Z','2026-12-04T23:59:59Z']) {
+  const rows=recentDayFilters({platform:'DIDI',regionId:'mx-tampico'},new Date(now));
+  assert.equal(rows.length,7);
+  assert.equal(new Date(rows[0].from).toISOString(),'2026-11-28T00:00:00.000Z');
+  assert.equal(new Date(rows[6].from).toISOString(),'2026-12-04T00:00:00.000Z');
+  assert.equal(new Date(rows[6].until).toISOString(),'2026-12-05T00:00:00.000Z');
+  rows.forEach((row,i)=>{assert.equal(row.until-row.from,86400000);if(i)assert.equal(rows[i-1].until,row.from)});
+  assert.equal((rows[0] as Record<string,unknown>).platform,'DIDI');
+  assert.equal((rows[0] as Record<string,unknown>).regionId,'mx-tampico');
+ }
+});
 
 test('rejects insecure and credential-bearing API endpoints',()=>{
  for(const base of ['http://api.example.com','https://user:pass@example.com','https://example.com?secret=1']) assert.throws(()=>makeApi(base,async()=>'token'));
