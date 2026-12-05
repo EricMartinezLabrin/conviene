@@ -113,8 +113,9 @@ class CommerceStore(private val store: MarketStore) {
     fun customers(principal: MarketPrincipal, search: String = ""): List<Customer> = store.transaction(true) { c ->
         require(search.length <= 120)
         val who = actor(c, principal); val scope = customerScope(who)
-        c.prepareStatement("SELECT c.* FROM market.customers c WHERE ${scope.first} AND (position(lower(?) in lower(c.name))>0 OR c.subject=?) ORDER BY c.created_at DESC LIMIT 100").use { s ->
-            var index = 1; scope.second.forEach { s.setString(index++, it) }; s.setString(index++, search); s.setString(index, search)
+        val query = search.trim()
+        c.prepareStatement("SELECT c.* FROM market.customers c WHERE ${scope.first} AND (position(lower(?) in lower(c.name))>0 OR position(lower(?) in lower(c.email))>0 OR c.subject=?) ORDER BY c.created_at DESC LIMIT 100").use { s ->
+            var index = 1; scope.second.forEach { s.setString(index++, it) }; s.setString(index++, query); s.setString(index++, query); s.setString(index, query)
             s.executeQuery().use { r -> buildList { while (r.next()) add(customer(r)) } }
         }
     }

@@ -38,6 +38,19 @@ class CommerceStoreTest {
         commerce.saveCustomer(who,CustomerInput(UUID.randomUUID().toString(),subject,"Cliente de prueba",country))
     private fun input(customer: Customer, amount: String="100", method: String="CASH", days: Int=30) = SaleInput(UUID.randomUUID().toString(),customer.id,amount,customer.country.currency,method,days)
     private fun report(who: MarketPrincipal) = commerce.report(who,System.currentTimeMillis()-86_400_000L,System.currentTimeMillis()+10000,null,null)
+    @Test fun customerSearchMatchesPartialEmailIgnoringCaseAndPreservesScope() {
+        val email = "Ana_Email+${UUID.randomUUID()}@example.test"
+        val client = commerce.saveCustomer(seller,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Nombre exclusivo",Country.MX,email))
+        for (query in listOf(email, "  ${email.uppercase()}  ", email.substringBefore('@'), "nombre exclusivo", client.subject)) {
+            assertTrue(commerce.customers(root,query).any {it.id==client.id})
+            assertTrue(commerce.customers(mx,query).any {it.id==client.id})
+            assertTrue(commerce.customers(seller,query).any {it.id==client.id})
+            assertFalse(commerce.customers(other,query).any {it.id==client.id})
+            assertFalse(commerce.customers(direct,query).any {it.id==client.id})
+        }
+        assertTrue(commerce.customers(seller,"%").isEmpty())
+        assertFalse(commerce.customers(seller,client.subject.dropLast(1)).any {it.id==client.id})
+    }
     @Test fun scopesProtectSalesAndCustomersEvenAcrossCountriesAndSameCountryLeaders() {
         val superClient=customer(root); val crossBorder=customer(mx,Country.CL); val own=customer(seller); val rival=customer(other); val directClient=customer(direct)
         val superSale=commerce.recordSale(root,input(superClient))

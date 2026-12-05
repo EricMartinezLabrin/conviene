@@ -38,7 +38,7 @@ El panel registra cobros externos en efectivo, tarjeta, transferencia u otra pla
 | --- | --- | --- |
 | GET | `/v1/admin/commerce/me` | Rango, país, superior y tipo de superior |
 | GET / PUT | `/v1/admin/commerce/team` | Listar / crear o activar-desactivar miembros dentro del alcance |
-| GET | `/v1/admin/commerce/customers?search=...` | Hasta 100 clientes visibles; buscar por nombre o User ID exacto |
+| GET | `/v1/admin/commerce/customers?search=...` | Hasta 100 clientes visibles; nombre o email parcial sin distinguir mayúsculas, o User ID exacto. Se ignoran espacios al inicio/final. |
 | GET | `/v1/admin/commerce/customers/{id}/access` | Consultar la vigencia manual de un cliente visible |
 | POST | `/v1/admin/commerce/customers` | Registrar cliente; UUID estable para reintentos |
 | GET | `/v1/admin/commerce/sales?from=...&until=...&country=MX&method=CASH&before=...` | Totales del rango completo y página de 100 registros visibles |

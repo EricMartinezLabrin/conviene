@@ -904,7 +904,7 @@ function CommercePanel({
             >
               <TextField
                 disabled={busy}
-                label="Buscar nombre o User ID exacto"
+                label="Nombre, email o User ID exacto"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
