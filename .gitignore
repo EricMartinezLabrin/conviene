@@ -11,3 +11,16 @@ local.properties
 service-account*.json
 *.log
 .emulator/
+**/node_modules/
+admin/dist/
+**/.env.local
+**/.env.*.local
+.clerk/
+*/node_modules/*
+.pnpm-store/*
+.npm-cache/
+landing/dist/
+landing/.astro/
+landing/playwright-report/
+landing/test-results/
+landing/.test-dist/

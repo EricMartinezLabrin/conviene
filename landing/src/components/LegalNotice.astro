@@ -1,0 +1,45 @@
+---
+import { readConfig } from "../config.mjs";
+import { legalPolicy, legalPublicationErrors } from "../legal-policy.mjs";
+const config = readConfig(import.meta.env);
+const pending = legalPublicationErrors(config).length > 0;
+const updated = new Intl.DateTimeFormat("es-MX", {
+  dateStyle: "long",
+  timeZone: "UTC",
+}).format(new Date(`${legalPolicy.updatedAt}T00:00:00Z`));
+---
+
+<p class="caption">
+  Última actualización: <time datetime={legalPolicy.updatedAt}>{updated}</time>.
+</p>
+{pending && (
+  <aside class="legal-notice" aria-label="Estado del documento">
+    <strong>Documento en preparación.</strong>
+    <p>
+      Antes del lanzamiento se completarán la identificación del responsable, el
+      contacto y las condiciones de conservación y atención de solicitudes. Esta
+      versión no es el aviso definitivo.
+    </p>
+  </aside>
+)}
+<section aria-labelledby="legal-controller">
+  <h2 id="legal-controller">Responsable y contacto</h2>
+  <p>
+    Conviene es una aplicación de Fade Technologies.
+    {config.legalOwner && (
+      <>
+        {" "}
+        El responsable del tratamiento es <strong>{config.legalOwner}</strong>.
+      </>
+    )}
+    {config.legalCountry && <> País del responsable: {config.legalCountry}.</>}
+  </p>
+  {config.supportEmail ? (
+    <p>
+      Para privacidad, derechos o eliminación de cuenta, escribe a{" "}
+      <a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>.
+    </p>
+  ) : (
+    <p>El canal de contacto se habilitará antes del lanzamiento.</p>
+  )}
+</section>

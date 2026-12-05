@@ -15,20 +15,63 @@ import kotlinx.coroutines.flow.*
 import javax.inject.Inject
 
 @HiltViewModel class AppViewModel @Inject constructor(application: Application, val prefs: Preferences, val repository: LedgerRepository,
-    val radar: Radar, val subscriptions: Subscriptions) : AndroidViewModel(application) {
+    val radar: Radar, val subscriptions: Subscriptions, val accountSession:com.fadetechs.conviene.auth.AccountSession,
+    val marketContribution:MarketContribution,private val marketClient:MarketClient) : AndroidViewModel(application) {
     val config = prefs.config.stateIn(viewModelScope, SharingStarted.Eagerly, DriverConfig())
     val entitlement = prefs.entitlement.stateIn(viewModelScope, SharingStarted.Eagerly, Entitlement())
-    val ledger = repository.ledger.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ledger())
+    val ledger = combine(repository.ledger,prefs.owner) {value,owner->if(value.owner==owner)value else Ledger(owner=owner)}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ledger())
     val parking = prefs.parking.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val screenReadingConsent = prefs.screenReadingConsent.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val error = MutableStateFlow<String?>(null)
     val editTripId = MutableStateFlow<String?>(null)
-    init { subscriptions.connect() }
-    fun action(paid: Boolean = true, block: suspend () -> Unit) = viewModelScope.launch {
+    val marketResults=MutableStateFlow<Map<MarketMetric,AnalyticsResult>>(emptyMap())
+    val marketMessage=MutableStateFlow("")
+    val accessMessage=MutableStateFlow("")
+    fun refreshAccountAccess() = viewModelScope.launch {
+        if(prefs.account.first()==null)return@launch
+        val owner=prefs.owner.first()
+        try {
+            val value=marketClient.get<Entitlement>("/v1/account/access")
+            prefs.saveManualAccess(value,owner)
+            accessMessage.value=if(value.active) "Acceso de tu cuenta actualizado" else "Sin días de acceso adicionales en tu cuenta"
+        } catch(e:CancellationException){throw e}
+        catch(_:Exception){accessMessage.value="No se pudo actualizar el acceso de tu cuenta; se conserva la última verificación vigente"}
+    }
+    fun loadRegions() = viewModelScope.launch {try {prefs.saveMarketRegions(marketClient.get("/v1/market/regions"));prefs.saveMarketPolicy(marketClient.get("/v1/market/policy"))}catch(e:CancellationException){throw e}catch(_:Exception){/* Cached catalog remains available offline. */}}
+    fun loadMarket(platform:Platform,region:String?=null,service:ServiceType=ServiceType.UNKNOWN,draft:DriverConfig?=null) = viewModelScope.launch {
+        val current=draft ?: prefs.config.first(); val owner=prefs.owner.first()
+        val until=java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val basis=current.fareBases[platform] ?: FareBasis.UNKNOWN
+        if(basis==FareBasis.UNKNOWN) { marketMessage.value="Indica en Mis gastos si la tarifa ya descuenta comisión para consultar referencias comparables"; marketResults.value=emptyMap(); return@launch }
+        val results=mutableMapOf<MarketMetric,AnalyticsResult>()
+        for(metric in MarketMetric.entries) {
+            val filter=AnalyticsFilter(current.country,platform,metric,until-prefs.marketPolicy.first().windowDays*86_400_000L,until,region,service,basis)
+            val cacheKey="${current.country}_${platform}_${metric}_${region ?: "national"}_${service}_${basis}"
+            try {
+                val result=marketClient.send<AnalyticsFilter,AnalyticsResult>("POST","/v1/market/statistics",filter)
+                if(prefs.owner.first()!=owner) return@launch
+                prefs.cacheMarket(cacheKey,result); results[metric]=result
+                marketMessage.value="Referencias actualizadas; no representan ingresos de jornada"
+            } catch(e:CancellationException) { throw e }
+            catch(_:Exception) {
+                prefs.cachedMarket(cacheKey)?.let { cached -> results[metric]=if(cached.updatedAt==null || System.currentTimeMillis()-cached.updatedAt!!>86_400_000L) cached.copy(availability=Availability.STALE) else cached }
+                marketMessage.value="Sin conexión con el mercado. Se conserva tu cálculo local y se indica la antigüedad de la caché disponible."
+            }
+        }
+        if(prefs.owner.first()==owner) marketResults.value=results
+    }
+    init {viewModelScope.launch {prefs.account.filterNotNull().collectLatest {subscriptions.connect();refreshAccountAccess()}}}
+    fun action(paid: Boolean = true, block: suspend () -> Unit):Job {
+        val owner=accountSession.account.value?.let(::accountOwner) ?: "legacy"
+        return viewModelScope.launch(OwnerScope(owner)) {
         try {
             if (paid) require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa una prueba o suscripción y verifica tu acceso" }
+            require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
+            require(prefs.owner.first()==owner){"La cuenta cambió; vuelve a abrir la operación"}
             block()
-        } catch (e: Exception) { error.value = e.message ?: "No se pudo completar la operación" }
+        } catch(e:CancellationException){throw e}
+        catch (e: Exception) { error.value = e.message ?: "No se pudo completar la operación" }
+        }
     }
     fun saveConfig(value: DriverConfig, done: () -> Unit) = action(false) {
         radar.stop("Configuración actualizada; inicia nuevamente el detector")

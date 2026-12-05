@@ -1,5 +1,9 @@
 # Preparación de producción
 
+La configuración de cuentas Clerk, mercado y panel React se añade en [DESPLIEGUE_MERCADO.md](DESPLIEGUE_MERCADO.md). Esta guía conserva los requisitos independientes de compras y Google Play. No activar la recopilación real sin aprobar migración, privacidad y plazos de retención.
+
+En producción, mantener `BILLING_ENABLED=true` (valor predeterminado cuando no se define). La plantilla `.env.example` está orientada a desarrollo y lo establece en `false`; cambiarlo al preparar compras reales. Las credenciales JSON y Pub/Sub no son necesarias cuando las compras se deshabilitan explícitamente, y ningún endpoint concede acceso Premium en ese modo.
+
 ## 1. Identidad y productos de Google Play
 
 1. Crea la app **Conviene** con paquete `com.fadetechs.conviene`. Conserva esta identidad: no puede cambiarse para una publicación existente.

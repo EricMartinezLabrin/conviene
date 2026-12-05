@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Con el radar activo, lee texto y puede tomar capturas locales de las plataformas habilitadas para evaluar sus ofertas. Las imágenes no se guardan ni se envían. Si activas los avisos experimentales, puedes solicitar un toque en Aceptar de DiDi desde la notificación o una respuesta por voz. Solo se intenta tras tu acción explícita y si la misma oferta sigue visible. No acepta ni rechaza automáticamente. Puedes detener el radar o desactivar este permiso.</string>
+</resources>

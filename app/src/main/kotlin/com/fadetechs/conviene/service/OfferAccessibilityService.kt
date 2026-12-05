@@ -2,6 +2,7 @@ package com.fadetechs.conviene.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.KeyguardManager
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
@@ -10,6 +11,7 @@ import android.view.Display
 import android.view.accessibility.*
 import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.Preferences
+import com.fadetechs.conviene.BuildConfig
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -23,15 +25,18 @@ import kotlin.coroutines.resume
     @Inject lateinit var preferences: Preferences
     @Inject lateinit var ocr: ScreenOcr
     @Inject lateinit var overlay: OverlayController
+    @Inject lateinit var offerNotifications: OfferNotifications
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var debounce: Job? = null
     private var captureLoop: Job? = null
     private var hasScreenReadingConsent = false
     private var enabledPlatforms = emptySet<Platform>()
+    private val acceptFromNotification: (OfferActionTicket) -> Unit = { ticket -> scope.launch { acceptVisibleDidiOffer(ticket) }; Unit }
     private fun focusedWindow() = windows.firstOrNull { it.isFocused } ?: windows.firstOrNull { it.isActive }
     private fun focusedRoot() = focusedWindow()?.root ?: rootInActiveWindow
     override fun onServiceConnected() {
         super.onServiceConnected()
+        offerNotifications.acceptanceHandler = acceptFromNotification
         scope.launch {
             preferences.screenReadingConsent.catch { emit(false) }.collect { accepted ->
                 hasScreenReadingConsent = accepted
@@ -149,22 +154,76 @@ import kotlin.coroutines.resume
             if (!radar.permitsScreenReading()) return@launch
             val currentRoot = focusedRoot() ?: run { radar.process(platform, emptyList()); return@launch }
             if (currentRoot.packageName?.toString() != pkg) return@launch
-            val texts = mutableListOf<ScreenText>()
             val revision = radar.screenRevision
-            var count = 0
-            fun collect(node: AccessibilityNodeInfo?, depth: Int) {
-                if (node == null || depth > 50 || count++ > 1500) return
-                if (node.isVisibleToUser) {
-                    val rect = Rect(); node.getBoundsInScreen(rect)
-                    val text = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString()
-                    if (!text.isNullOrBlank()) texts += ScreenText(text, rect.top, rect.left, node.viewIdResourceName, rect.right, rect.bottom)
-                }
-                for (i in 0 until node.childCount) collect(node.getChild(i), depth + 1)
-            }
-            collect(currentRoot, 0)
-            radar.process(platform, texts, revision = revision)
+            radar.process(platform, screenTexts(visibleNodes(currentRoot)), revision = revision)
         }
     }
+    private fun visibleNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> = buildList {
+        var count = 0
+        fun collect(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 50 || count++ > 1500) return
+            if (node.isVisibleToUser) add(node)
+            for (i in 0 until node.childCount) collect(node.getChild(i), depth + 1)
+        }
+        collect(root, 0)
+    }
+    private fun screenTexts(nodes: List<AccessibilityNodeInfo>): List<ScreenText> = nodes.mapNotNull { node ->
+        val text = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString()
+        if (text.isNullOrBlank()) null else {
+            val rect = Rect(); node.getBoundsInScreen(rect)
+            ScreenText(text, rect.top, rect.left, node.viewIdResourceName, rect.right, rect.bottom)
+        }
+    }
+    private fun nodeBounds(node: AccessibilityNodeInfo): ScreenBounds? {
+        val rect = Rect(); node.getBoundsInScreen(rect)
+        return rect.takeUnless { it.isEmpty }?.let { ScreenBounds(it.left, it.top, it.right, it.bottom) }
+    }
+    private suspend fun acceptVisibleDidiOffer(ticket: OfferActionTicket) {
+        fun reject(message: String) = offerNotifications.finish(ticket, "No se aceptó: $message")
+        try {
+            // Allow the phone notification shade to collapse, without opening or foregrounding an app.
+            delay(250)
+            if (!BuildConfig.DEBUG || !preferences.offerCarAlerts.first() || preferences.owner.first() != ticket.owner ||
+                !radar.permitsScreenReading(Platform.DIDI) || !preferences.entitlement.first().permitsAnalysis(System.currentTimeMillis()) ||
+                android.os.SystemClock.elapsedRealtime() >= ticket.expiresAt) { reject("el aviso ya no está autorizado o venció"); return }
+            if (!getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+                reject("el teléfono está bloqueado o apagado"); return
+            }
+            val revision = radar.screenRevision
+            val root = focusedRoot()?.takeIf { it.packageName?.toString() == Platform.DIDI.packageName } ?: run { reject("DiDi no está visible"); return }
+            val nodes = visibleNodes(root)
+            val live = matchingOfferForAction(ticket, OfferParser().parseOffers(Platform.DIDI, ticket.evaluation.offer.country, screenTexts(nodes)))
+                ?: run { reject("no se pudo verificar la misma oferta en pantalla"); return }
+            val candidates = nodes.filter { node ->
+                node.isEnabled && isDidiAcceptLabel(node.text?.toString() ?: node.contentDescription?.toString().orEmpty(), live.offer) &&
+                    nodeBounds(node)?.let { bounds -> live.cardBounds?.contains(bounds.left + bounds.width / 2, bounds.centerY) ?: true } == true
+            }.mapNotNull { label ->
+                var target: AccessibilityNodeInfo? = label
+                repeat(3) {
+                    val node = target ?: return@repeat
+                    if (!node.isClickable) target = node.parent
+                }
+                target?.takeIf { node -> node.isClickable && node.isEnabled && node.isVisibleToUser && node.packageName?.toString() == Platform.DIDI.packageName &&
+                    nodeBounds(node)?.let { bounds -> live.cardBounds?.contains(bounds.left + bounds.width / 2, bounds.centerY) ?: true } == true }
+            }.distinctBy { nodeBounds(it) }
+            val target = candidates.singleOrNull() ?: run { reject("no hay un botón Aceptar accesible y único para esa oferta"); return }
+            if (!preferences.offerCarAlerts.first() || !preferences.screenReadingConsent.first() || !preferences.entitlement.first().permitsAnalysis(System.currentTimeMillis()) || preferences.owner.first() != ticket.owner) {
+                reject("cambiaron los permisos o la cuenta"); return
+            }
+            val latestRoot = focusedRoot()?.takeIf { it.packageName?.toString() == Platform.DIDI.packageName } ?: run { reject("DiDi ya no está visible"); return }
+            val stillSame = matchingOfferForAction(ticket, OfferParser().parseOffers(Platform.DIDI, ticket.evaluation.offer.country, screenTexts(visibleNodes(latestRoot)))) != null
+            if (!target.refresh() || !target.isVisibleToUser || !target.isEnabled ||
+                !stillSame || !radar.active.value || getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+                !getSystemService(PowerManager::class.java).isInteractive || android.os.SystemClock.elapsedRealtime() >= ticket.expiresAt ||
+                focusedRoot()?.packageName?.toString() != Platform.DIDI.packageName || revision != radar.screenRevision ||
+                radar.evaluations.value.none { it.evaluation.offer.id == ticket.evaluation.offer.id && it.evaluation.offer.signature == ticket.evaluation.offer.signature }) {
+                reject("la pantalla cambió"); return
+            }
+            val sent = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            offerNotifications.finish(ticket, if (sent) "Toque enviado a DiDi; aceptación del viaje aún no confirmada" else "DiDi no permitió pulsar Aceptar")
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { reject("no se pudo verificar o pulsar el botón") }
+    }
     override fun onInterrupt() { debounce?.cancel(); if(radar.active.value) radar.stop("Accesibilidad interrumpida; vuelve a iniciar el detector") }
-    override fun onDestroy() { scope.cancel(); radar.nativeCaptureAvailable.value = false; if(radar.active.value) radar.stop("Accesibilidad desconectada; vuelve a conceder el permiso"); super.onDestroy() }
+    override fun onDestroy() { if(offerNotifications.acceptanceHandler === acceptFromNotification) offerNotifications.acceptanceHandler = null; scope.cancel(); radar.nativeCaptureAvailable.value = false; if(radar.active.value) radar.stop("Accesibilidad desconectada; vuelve a conceder el permiso"); super.onDestroy() }
 }

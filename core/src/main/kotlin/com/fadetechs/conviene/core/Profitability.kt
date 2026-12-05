@@ -20,11 +20,12 @@ object Profitability {
         if (km == null || !km.isFinite() || km <= 0 || (!distanceOnly && (min == null || !min.isFinite() || min <= 0)) ||
             listOfNotNull(offer.pickupKm, offer.tripKm, offer.pickupMinutes, offer.tripMinutes).any { !it.isFinite() || it < 0 })
             return Evaluation(offer, config, if(rejected) Level.LOW else Level.UNKNOWN, ratedOnOfferedPayment = true, reasons = reasons)
-        val income = offer.fare * (BigDecimal.ONE - (config.commissions[offer.platform] ?: BigDecimal.ZERO))
+        val income = offer.fare * (BigDecimal.ONE - FinancialPlanning.commission(config, offer.platform))
         val distance = BigDecimal.valueOf(km)
         val energy = distance.divide(BigDecimal.valueOf(config.efficiency), MathContext.DECIMAL128) * config.energyPrice
         val maintenance = distance * config.maintenancePerKm
-        val net = income - energy - maintenance
+        val other = distance * config.planning.otherPerKm
+        val net = income - energy - maintenance - other
         val perKm = net.divide(distance, MathContext.DECIMAL128)
         val perHour = min?.let { net.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(it), MathContext.DECIMAL128) }
         val offeredKm = offer.fare.divide(distance, MathContext.DECIMAL128)
@@ -36,7 +37,7 @@ object Profitability {
             offeredKm >= config.yellowKm && (distanceOnly || offeredHour!! >= config.yellowHour) -> Level.MEDIUM
             else -> Level.LOW
         }
-        return Evaluation(offer, config, level, income, energy, maintenance, net, perKm, perHour, ratedOnOfferedPayment = true, reasons = reasons)
+        return Evaluation(offer, config, level, income, energy, maintenance, net, perKm, perHour, ratedOnOfferedPayment = true, reasons = reasons, otherOperatingCost = other)
     }
 }
 
@@ -52,7 +53,7 @@ object Finance {
     fun summarize(trips: List<Trip>, expenses: List<Expense>, extras: List<ExtraIncome>): FinancialSummary {
         val completed = trips.filter { it.status == TripStatus.COMPLETED && !it.evaluation.offer.simulated }
         val income = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.finalIncome ?: BigDecimal.ZERO) } + extras.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
-        val costs = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) }
+        val costs = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) + t.evaluation.otherOperatingCost }
         val spent = expenses.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
         return FinancialSummary(income, costs, spent, income - costs, income - spent,
             completed.sumOf { it.evaluation.offer.totalKm ?: 0.0 }, completed.sumOf { it.evaluation.offer.totalMinutes ?: 0.0 }, completed.size,

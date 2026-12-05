@@ -1,5 +1,7 @@
 # Diagnóstico de publicación — Conviene
 
+La revisión histórica siguiente no certifica la nueva integración Clerk. Ver [PENDIENTES_EXTERNOS.md](PENDIENTES_EXTERNOS.md): actualizar divulgaciones de datos/SDK, eliminación de cuenta, credenciales de revisión y volver a validar el artefacto release antes de publicar. La compilación debug no acredita aprobación de Google Play.
+
 Revisión: 30 de noviembre de 2026, sobre la propuesta `codex/store-readiness` (`7f5e99e`) y la rama
 `claude/android-play-readiness`. Conviene todavía no está creada en ninguna tienda. Evidencia de pruebas en
 [VALIDACION.md](VALIDACION.md#revisión-para-publicación--30-de-noviembre-de-2026).

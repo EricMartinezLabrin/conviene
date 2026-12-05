@@ -169,6 +169,7 @@ import javax.inject.Singleton
     }
     private suspend fun showDetail(value: Evaluation) {
         hide()
+        val positionOwner=prefs.owner.first()
         val config = prefs.config.first()
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -198,11 +199,11 @@ import javax.inject.Singleton
         details.addView(text("Ingreso: ${amount(value.income)} · Energía: ${amount(value.energyCost)}\nMantenimiento: ${amount(value.maintenanceCost)}"))
         if (!value.offer.simulated) details.addView(Button(context).apply {
             text = "Guardar pendiente"
-            setOnClickListener { scope.launch { runCatching { ledger.pending(value) }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }; hide() } }
+            setOnClickListener { scope.launch(OwnerScope(positionOwner)) { runCatching { ledger.pending(value) }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }; hide() } }
         })
         if (!value.offer.simulated) details.addView(Button(context).apply {
             text = "Ajustar ingreso final"
-            setOnClickListener { scope.launch {
+            setOnClickListener { scope.launch(OwnerScope(positionOwner)) {
                 runCatching {
                     ledger.pending(value)
                     context.startActivity(Intent(context, MainActivity::class.java).putExtra("edit_trip", value.offer.id)
@@ -217,7 +218,7 @@ import javax.inject.Singleton
         actions.addView(Button(context).apply { text = "Cerrar"; setOnClickListener { dismiss(value.offer.id) } }, LinearLayout.LayoutParams(0, dp(44), 1f))
         box.addView(actions)
         title.contentDescription = "Arrastra para mover la tarjeta"
-        makeDraggable(box, box, params, value.offer.id) { scope.launch { prefs.savePosition(params.x, params.y) } }
+        makeDraggable(box, box, params, value.offer.id) { scope.launch(OwnerScope(positionOwner)) { prefs.savePosition(params.x, params.y,positionOwner) } }
         try { attach(box, params); detail = value; holdStill() } catch (_: Exception) { radar.stop("No se pudo mostrar el overlay; revisa su permiso") }
     }
     private fun makeDraggable(handle: View, box: View, params: WindowManager.LayoutParams, offerId: String, moved: () -> Unit) {

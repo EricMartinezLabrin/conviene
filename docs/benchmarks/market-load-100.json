@@ -1,0 +1,28 @@
+{
+    "synthetic": true,
+    "users": 100,
+    "offers": 20000,
+    "httpConcurrency": 8,
+    "ingestMs": 5619,
+    "offersPerSecond": 3559.352197899982,
+    "batchP50Ms": 94,
+    "batchP95Ms": 466,
+    "aggregateMs": 581,
+    "queryMs": 7,
+    "marketBytes": 33873920,
+    "jvmHeapUsedBytes": 154237856,
+    "availableProcessors": 12,
+    "jvmPeakHeapBytes": 192555008,
+    "jvmProcessCpuMs": 11093,
+    "clusterWalBytes": 40207288,
+    "httpRetries": 0,
+    "explain": [
+        "Index Scan using agg_d_20261201_grain_country_platform_basis_metric_bucket_d_idx on agg_d_20261201 aggregates  (cost=0.14..8.17 rows=1 width=8) (actual time=0.020..0.025 rows=3 loops=1)",
+        "  Index Cond: ((grain = 'DAY'::text) AND (country = 'MX'::text) AND (platform = 'UBER'::text) AND (metric = 'OFFER_PER_KM'::text) AND (bucket_day >= '2026-12-01'::date) AND (bucket_day <= '2026-12-03'::date))",
+        "  Buffers: shared hit=3",
+        "Planning:",
+        "  Buffers: shared hit=542",
+        "Planning Time: 1.252 ms",
+        "Execution Time: 0.039 ms"
+    ]
+}

@@ -1,0 +1,152 @@
+package com.fadetechs.conviene.server
+
+import com.fadetechs.conviene.core.*
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.test.*
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.AfterClass
+import io.ktor.server.testing.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+
+class CommerceStoreTest {
+    companion object {
+        private lateinit var market: MarketStore
+        private lateinit var commerce: CommerceStore
+        private val root = MarketPrincipal("user_super", "admin")
+        private val mx = MarketPrincipal("user_mxleader", "driver")
+        private val other = MarketPrincipal("user_otherleader", "driver")
+        private val seller = MarketPrincipal("user_seller", "driver")
+        private val direct = MarketPrincipal("user_direct", "driver")
+        @JvmStatic @BeforeClass fun setup() {
+            val url = System.getenv("MARKET_TEST_JDBC_URL")
+            assumeTrue("An isolated PostgreSQL test database is required", url != null)
+            require(url!!.matches(Regex("jdbc:postgresql://(127\\.0\\.0\\.1|localhost):[0-9]+/conviene_test_[a-z0-9_]+")))
+            java.sql.DriverManager.getConnection(url,"conviene_test","").use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS market CASCADE") } }
+            market = MarketStore(url,"conviene_test","",ContributorIds("isolated-commerce-tests-01234567890123456789")); market.initialize()
+            commerce = CommerceStore(market)
+            commerce.saveStaff(root,StaffMember(mx.subject,"Líder MX","LEADER",Country.MX,root.subject))
+            commerce.saveStaff(root,StaffMember(other.subject,"Otro líder MX","LEADER",Country.MX,root.subject))
+            commerce.saveStaff(mx,StaffMember(seller.subject,"Vendedor","SELLER",Country.MX,mx.subject))
+            commerce.saveStaff(root,StaffMember(direct.subject,"Directo","SELLER",Country.MX,root.subject))
+        }
+        @JvmStatic @AfterClass fun close() { if (::market.isInitialized) market.close() }
+    }
+    private fun customer(who: MarketPrincipal, country: Country = Country.MX, subject: String = "user_" + UUID.randomUUID().toString().replace("-","")) =
+        commerce.saveCustomer(who,CustomerInput(UUID.randomUUID().toString(),subject,"Cliente de prueba",country))
+    private fun input(customer: Customer, amount: String="100", method: String="CASH", days: Int=30) = SaleInput(UUID.randomUUID().toString(),customer.id,amount,customer.country.currency,method,days)
+    private fun report(who: MarketPrincipal) = commerce.report(who,System.currentTimeMillis()-86_400_000L,System.currentTimeMillis()+10000,null,null)
+    @Test fun customerSearchMatchesPartialEmailIgnoringCaseAndPreservesScope() {
+        val email = "Ana_Email+${UUID.randomUUID()}@example.test"
+        val client = commerce.saveCustomer(seller,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Nombre exclusivo",Country.MX,email))
+        for (query in listOf(email, "  ${email.uppercase()}  ", email.substringBefore('@'), "nombre exclusivo", client.subject)) {
+            assertTrue(commerce.customers(root,query).any {it.id==client.id})
+            assertTrue(commerce.customers(mx,query).any {it.id==client.id})
+            assertTrue(commerce.customers(seller,query).any {it.id==client.id})
+            assertFalse(commerce.customers(other,query).any {it.id==client.id})
+            assertFalse(commerce.customers(direct,query).any {it.id==client.id})
+        }
+        assertTrue(commerce.customers(seller,"%").isEmpty())
+        assertFalse(commerce.customers(seller,client.subject.dropLast(1)).any {it.id==client.id})
+    }
+    @Test fun scopesProtectSalesAndCustomersEvenAcrossCountriesAndSameCountryLeaders() {
+        val superClient=customer(root); val crossBorder=customer(mx,Country.CL); val own=customer(seller); val rival=customer(other); val directClient=customer(direct)
+        val superSale=commerce.recordSale(root,input(superClient))
+        val crossSale=commerce.recordSale(mx,input(crossBorder,"200"))
+        val ownSale=commerce.recordSale(seller,input(own,"300","CARD"))
+        val rivalSale=commerce.recordSale(other,input(rival,"400"))
+        val directSale=commerce.recordSale(direct,input(directClient,"500"))
+        val leaderIds=report(mx).sales.map {it.id}
+        assertTrue(crossSale.id in leaderIds && ownSale.id in leaderIds)
+        assertTrue(superSale.id !in leaderIds && rivalSale.id !in leaderIds && directSale.id !in leaderIds)
+        assertEquals(listOf(ownSale.id),report(seller).sales.filter { it.id in listOf(superSale.id,crossSale.id,ownSale.id,rivalSale.id,directSale.id) }.map {it.id})
+        assertTrue(report(direct).sales.any {it.id==superSale.id})
+        assertFalse(report(direct).sales.any {it.id==ownSale.id || it.id==rivalSale.id})
+        assertTrue(commerce.customers(direct,superClient.subject).any {it.id==superClient.id})
+        assertTrue(commerce.customers(mx,superClient.subject).isEmpty())
+        assertTrue(commerce.customerAccess(direct,superClient.id).active)
+        assertFailsWith<MarketFailure> {commerce.customerAccess(mx,superClient.id)}
+        assertFailsWith<MarketFailure> {commerce.auditPage(mx,Long.MAX_VALUE)}
+        assertFailsWith<MarketFailure> {commerce.recordSale(mx,input(superClient))}
+        assertFailsWith<MarketFailure> {commerce.void(direct,superSale.id,"No tengo permiso para anular esto")}
+        assertTrue(report(root).sales.any {it.id==rivalSale.id})
+    }
+    @Test fun giftsExtendOnceAndVoidingDoesNotRemoveIndependentAccess() {
+        val client=customer(root)
+        val paid=commerce.recordSale(root,input(client,"200",days=10))
+        val giftInput=input(client,"0","GIFT",5)
+        val gift=commerce.recordSale(root,giftInput)
+        assertEquals(paid.expiresAt,gift.startsAt)
+        assertEquals(5*86_400_000L,gift.expiresAt-paid.expiresAt)
+        assertEquals(gift,commerce.recordSale(root,giftInput))
+        assertEquals(gift.expiresAt,commerce.entitlement(client.subject).expiresAt)
+        assertFalse(commerce.entitlement("user_unrelated").active)
+        commerce.void(root,gift.id,"Regalo registrado por error")
+        assertEquals(paid.expiresAt,commerce.entitlement(client.subject).expiresAt)
+        assertFailsWith<IllegalArgumentException>{commerce.recordSale(root,input(client,"1","GIFT"))}
+        assertFailsWith<IllegalArgumentException>{commerce.recordSale(root,input(client,"0","CASH"))}
+        assertFailsWith<MarketFailure>{commerce.recordSale(root,giftInput.copy(days=20))}
+        commerce.void(root,paid.id,"Venta anulada sin devolución automática")
+        assertFalse(commerce.entitlement(client.subject).active)
+    }
+    @Test fun hierarchyAndAnalyticsCannotBeEscalated() {
+        val filter=AnalyticsFilter(Country.MX,Platform.UBER,MarketMetric.OFFER_PER_KM,0,1000)
+        commerce.limitAnalytics(mx,filter)
+        assertFailsWith<MarketFailure>{commerce.limitAnalytics(mx,filter.copy(country=Country.CL))}
+        assertFailsWith<MarketFailure>{commerce.limitAnalytics(seller,filter)}
+        commerce.limitAnalytics(root,filter.copy(country=Country.CL))
+        assertFailsWith<MarketFailure>{commerce.saveStaff(seller,StaffMember("user_hacker","Hacker","LEADER",Country.MX,root.subject))}
+        assertFailsWith<MarketFailure>{commerce.saveStaff(mx,StaffMember("user_hacker","Hacker","SELLER",Country.MX,other.subject))}
+        assertFailsWith<MarketFailure>{commerce.saveStaff(root,StaffMember(seller.subject,"Mover","SELLER",Country.MX,root.subject))}
+        val disabled=commerce.saveStaff(mx,StaffMember("user_disabled","Desactivado","SELLER",Country.MX,mx.subject, false))
+        assertFailsWith<MarketFailure>{commerce.actor(MarketPrincipal(disabled.subject,"driver"))}
+        assertFailsWith<MarketFailure>{commerce.actor(MarketPrincipal("user_driver","driver"))}
+    }
+    @Test fun currencyAndPaymentFiltersUseScopedFullReportTotals() {
+        val who=MarketPrincipal("user_filterleader","driver")
+        commerce.saveStaff(root,StaffMember(who.subject,"Filtros","LEADER",Country.MX,root.subject))
+        commerce.recordSale(who,input(customer(who),"50","CASH"))
+        commerce.recordSale(who,input(customer(who,Country.CL),"9000","TRANSFER"))
+        commerce.recordSale(who,input(customer(who),"0","GIFT",2))
+        val totals=report(who).totals.associateBy {it.currency}
+        assertEquals("50.00",totals["MXN"]!!.received); assertEquals(1L,totals["MXN"]!!.gifts)
+        assertEquals("9000.00",totals["CLP"]!!.received)
+        val filtered=commerce.report(who,System.currentTimeMillis()-86_400_000L,System.currentTimeMillis()+10000,Country.CL,"TRANSFER")
+        assertEquals(1,filtered.sales.size);assertEquals(1,filtered.totals.size)
+    }
+    @Test fun concurrentExtensionsAreSerializedForTheAccount() {
+        val client=customer(root);val executor=Executors.newFixedThreadPool(4)
+        try {
+            val futures=(1..8).map {executor.submit<Sale>{commerce.recordSale(root,input(client,"0","GIFT",1))}}
+            val sales=futures.map {it.get()}.sortedBy {it.startsAt}
+            sales.zipWithNext().forEach {(a,b)->assertEquals(a.expiresAt,b.startsAt)}
+            assertEquals(sales.last().expiresAt,commerce.entitlement(client.subject).expiresAt)
+        }finally{executor.shutdownNow()}
+    }
+    @Test fun cursorDoesNotSkipSalesWithEqualTimestamps() {
+        val who=MarketPrincipal("user_pageleader","driver")
+        commerce.saveStaff(root,StaffMember(who.subject,"Paginación","LEADER",Country.MX,root.subject))
+        val client=customer(who);repeat(103){commerce.recordSale(who,input(client,"1",days=1))}
+        val timestamp=System.currentTimeMillis()
+        market.transaction {c->c.prepareStatement("UPDATE market.sales SET created_at=? WHERE seller=?").use {s->s.setLong(1,timestamp);s.setString(2,who.subject);s.executeUpdate()}}
+        val first=report(who)
+        assertEquals(100,first.sales.size);assertNotNull(first.nextBefore)
+        val second=commerce.report(who,timestamp-86_400_000L,timestamp+10000,null,null,first.nextBefore)
+        assertEquals(3,second.sales.size);assertEquals(103,(first.sales+second.sales).map {it.id}.distinct().size)
+        assertEquals("103.00",first.totals.single().received)
+    }
+    @Test fun httpRejectsForeignScopeAndExposesOnlyOwnEntitlement() = testApplication {
+        application {
+            subscriptionApi({error("Unused")},{_,_,_->error("Unused")},{false},"com.fadetechs.conviene",false)
+            val authenticate:(String?)->MarketPrincipal={header->when(header){"Bearer leader"->mx;"Bearer seller"->seller;"Bearer viewer-leader"->MarketPrincipal(mx.subject,"viewer");else->throw MarketFailure(401,"AUTH_REQUIRED")}}
+            marketApi(market,authenticate,commerce=commerce);commerceApi(commerce,authenticate)
+        }
+        assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/sales").status)
+        assertEquals(HttpStatusCode.OK,client.get("/v1/account/access"){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/health"){bearerAuth("viewer-leader")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.post("/v1/analytics/query"){bearerAuth("leader");contentType(ContentType.Application.Json);setBody("""{"country":"CL","platform":"UBER","metric":"OFFER_PER_KM","from":0,"until":1000}""")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.put("/v1/admin/commerce/team"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"subject":"user_bad","name":"Bad","role":"LEADER","country":"MX","parent":"user_super"}""")}.status)
+    }
+}

@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-01",
+  "modules": {
+    "core": {
+      "tests": 57,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "server": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1
+    },
+    "app": {
+      "tests": 19,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "note": "Load benchmark is opt-in and executed separately; database integration tests ran against isolated PostgreSQL.",
+  "web": {
+    "tests": 4,
+    "failures": 0,
+    "npmAuditVulnerabilities": 0,
+    "build": "passed with configured dummy public key; no live Clerk authentication"
+  },
+  "androidDevice": {
+    "tests": 23,
+    "failures": 0,
+    "device": "isolated emulator-5560",
+    "livePlatforms": false
+  }
+}

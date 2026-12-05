@@ -19,6 +19,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScreenOcrTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @Test fun installedServiceDeclaresScreenshotCapability() {
         if(Build.VERSION.SDK_INT < 30) return
         val context = ApplicationProvider.getApplicationContext<Context>()
