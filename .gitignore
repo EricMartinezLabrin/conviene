@@ -11,3 +11,6 @@ local.properties
 service-account*.json
 *.log
 .emulator/
+.npm-cache/*
+.pnpm-store/*
+*/node_modules/*
