@@ -1,5 +1,17 @@
 # Conviene
 
+## Landing pública
+
+La landing comercial en Astro está en [`landing/`](landing/README.md), separada del panel administrativo. Incluye descarga configurable de Google Play/APK, planes que conducen a la compra dentro de la app, imágenes propias, capturas de producto y Google Analytics/Meta Pixel con consentimiento independiente. Consulta su README para ejecutar, configurar las rutas finales y desplegar en Dokploy. Sin URLs configuradas muestra el lanzamiento pendiente.
+
+## Evolución: planificación y mercado
+
+Para el backend local, copia `.env.example` como `.env` en la raíz y configura PostgreSQL/Clerk; `:server:run` lo carga automáticamente. `BILLING_ENABLED=false` permite probar estadísticas sin Google Play y devuelve 503 en las rutas de compras. Instrucciones paso a paso en [DESPLIEGUE_MERCADO.md](docs/DESPLIEGUE_MERCADO.md#3-backend).
+
+La app incorpora cuenta Clerk, configuración financiera guiada de cuatro pasos, mínimos manuales, recomendaciones opcionales y temas claro/oscuro. El mercado recopila únicamente datos numéricos con consentimiento separado, inicialmente desactivado. Backend Ktor/PostgreSQL con Flyway, agregaciones y retención; panel React/Vite en `admin/` para estadísticas, tendencias, referencias, regiones, calidad y auditoría.
+
+Consulta [arquitectura, fórmulas y diccionario](docs/MERCADO.md), [configuración y pruebas](docs/DESPLIEGUE_MERCADO.md), [OpenAPI](docs/openapi-market.json) e [informe de validación](docs/EVOLUCION_IMPLEMENTACION.md). Las claves Clerk y el despliegue deben configurarse por entorno; un APK sin clave muestra configuración pendiente. El panel también registra cobros externos, regalos de días y equipos comerciales con superadmin, líderes de país y vendedores: [contrato y puesta en marcha comercial](docs/CONTRATO_ADMIN.md). Google Play conserva su verificación independiente.
+
 Al actualizar desde una versión sin consentimiento de lectura, abre **Inicio → Permisos y lectura → Revisar → Accesibilidad**, lee el aviso y acepta para habilitar el análisis. El permiso de Android existente no sustituye esta aceptación. Puedes retirarla desde Inicio; se detienen el radar y la captura. La simulación sigue disponible sin aceptar la lectura.
 
 Doble toque sobre una tarjeta flotante para cerrarla (Uber, DiDi, inDrive y simulación). Solo se descarta esa oferta hasta que cambie o desaparezca. Un toque sencillo en el cuadro compacto abre el detalle; arrastrar el cuadro o el cuerpo del detalle permite moverlo. Los botones del detalle conservan sus acciones.
@@ -18,7 +30,7 @@ La interfaz nativa adapta [DESIGN.md](DESIGN.md): fondo casi negro, texto crema,
 
 ## Estado y límites
 
-Contrato para desarrollar el frontend administrador: [API administrativa, estadísticas y activaciones manuales](docs/CONTRATO_ADMIN.md). Distingue las tres rutas existentes de la API propuesta; las rutas administrativas y su integración con Android están pendientes de implementación.
+Contrato propuesto para usuarios, suscripciones y activaciones manuales: [CONTRATO_ADMIN.md](docs/CONTRATO_ADMIN.md). Las rutas nuevas de mercado y su panel sí están implementadas y se describen en [MERCADO.md](docs/MERCADO.md).
 
 - Mercado configurado: México (Uber, DiDi, inDrive) y Chile (Uber, inDrive).
 - Los adaptadores son conservadores y **experimentales**. DiDi México, UberX México e inDrive México tienen regresiones basadas en capturas aportadas, pero aún falta confirmar la lectura en vivo con el APK actualizado y obtener sus nodos de accesibilidad. Para las demás combinaciones faltan muestras reales. Datos no identificados se muestran como incompletos; no se inventan distancias ni ingresos.
@@ -66,7 +78,7 @@ La URL vacía por defecto mantiene la app cerrada a compras no verificadas. Nunc
 6. Registra combustible y otros pagos en Gastos. Las propinas o bonos que ya estén incluidos en un viaje no deben registrarse otra vez como adicionales.
 7. En **Auto**, concede ubicación solo durante el uso y guarda manualmente dónde estacionaste. La navegación se abre en una app de mapas instalada.
 
-Accesibilidad no pulsa botones ni acepta/rechaza viajes. Un clic detectado solo puede sugerir un registro pendiente. Su desaparición no prueba rechazo ni finalización. El proceso no se reinicia automáticamente al arrancar el teléfono.
+Accesibilidad no pulsa botones ni acepta/rechaza viajes. Un clic detectado solo puede sugerir un registro pendiente. Su desaparición no prueba rechazo ni finalización. El radar no se reinicia automáticamente al arrancar el teléfono. La sincronización estadística consentida puede reanudarse con WorkManager.
 
 En las tarjetas **Pon Tu Precio** de DiDi México se utiliza el precio de **Aceptar**, no los importes de contraoferta. En **Centro de viajes**, cada tarjeta visible tiene su evaluación y un marcador a su altura. Al tocar un marcador se abre el detalle de esa oferta. Al desplazar la lista se retiran los marcadores anteriores y se colocan de nuevo con las coordenadas actualizadas; no se guarda el contenido de pantalla ni sus posiciones.
 

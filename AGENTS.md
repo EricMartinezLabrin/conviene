@@ -5,7 +5,8 @@
 - `core/`: Android-independent Kotlin models, profitability rules, offer parsers, and tracking. JVM tests live in `src/test/kotlin/`.
 - `app/`: Android app (`com.fadetechs.conviene`) using Compose, Hilt, Room, DataStore, accessibility, and local OCR. Sources are in `src/main/kotlin/`, resources in `src/main/res/`, unit tests in `src/test/`, and device tests in `src/androidTest/`.
 - `server/`: Ktor API, Google Play verification, and PostgreSQL persistence; tests in `src/test/kotlin/`.
-- `docs/`: production setup, validation evidence, API contracts, and anonymous screenshots under `docs/images/`. Administrative routes in `docs/CONTRATO_ADMIN.md` are proposed, not implemented. No React frontend exists yet.
+- `admin/`: React/TypeScript/Vite and Material UI market administration; `npm ci`, `npm test`, `npm run build` from this directory.
+- `docs/`: setup, validation, contracts, and anonymous screenshots. Market and commercial administration routes are implemented; manual sales, access grants and role scopes are in `CONTRATO_ADMIN.md`. See `MERCADO.md` and `openapi-market.json`.
 
 ## Build, Test, and Development Commands
 
@@ -24,6 +25,10 @@ These run JVM checks, build/lint Android, build instrumentation tests, package t
 ## Coding Style & Naming Conventions
 
 Follow official Kotlin style with four-space indentation, `PascalCase` types, `camelCase` functions/properties, and matching class filenames. Keep financial arithmetic in `BigDecimal` and business rules in `core`; do not infer missing trip data. Preserve unrelated platform adapters when changing Uber or DiDi. Android Lint is configured; no standalone formatter is configured.
+
+## UI & UX Design
+
+Always read the repository-root [DESIGN.md](DESIGN.md) before making any UI or UX change, including small edits. Apply its design guidelines to every interface: Android screens, overlays, notifications, the web admin, and any future UI. Use it to guide colors, typography, spacing, components, interactions, and responsive behavior while preserving functionality and accessibility.
 
 ## Testing Guidelines
 

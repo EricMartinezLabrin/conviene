@@ -50,11 +50,18 @@ class RateLimit {
 
 fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
     save: suspend (String, VerifiedPurchase, String?) -> Entitlement,
-    authenticate: (String?) -> Boolean, packageName: String) {
-    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+    authenticate: (String?) -> Boolean, packageName: String, billingEnabled: Boolean = true) {
+    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults=true }) }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
+            if(cause is kotlinx.coroutines.TimeoutCancellationException) {call.respond(HttpStatusCode.GatewayTimeout,ApiError("QUERY_TIMEOUT"));return@exception}
+            if(cause is kotlinx.coroutines.CancellationException)throw cause
+            if(cause is MarketFailure) {
+                call.respond(HttpStatusCode.fromValue(cause.status), ApiError(cause.code))
+                return@exception
+            }
             val status = if(cause is IllegalArgumentException || cause is kotlinx.serialization.SerializationException) HttpStatusCode.BadRequest else HttpStatusCode.ServiceUnavailable
+            if(status==HttpStatusCode.ServiceUnavailable)call.application.environment.log.error("API failure type={} sqlState={}",cause.javaClass.simpleName,(cause as? java.sql.SQLException)?.sqlState ?: "none")
             call.respond(status, ApiError(if(status == HttpStatusCode.BadRequest) "Invalid request" else "Verification temporarily unavailable"))
         }
     }
@@ -62,6 +69,7 @@ fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
     routing {
         get("/health") { call.respondText("ok") }
         post("/v1/purchases/verify") {
+            if(!billingEnabled) { call.respond(HttpStatusCode.ServiceUnavailable,ApiError("BILLING_DISABLED"));return@post }
             if(!limiter.allow(call.request.local.remoteHost, System.currentTimeMillis())) { call.respond(HttpStatusCode.TooManyRequests, ApiError("Try later")); return@post }
             val body = call.boundedBody(16_384)
             val request = Json.decodeFromString<PurchaseRequest>(body)
@@ -69,6 +77,7 @@ fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
             call.respond(save(request.purchaseToken, verify(request.purchaseToken), null))
         }
         post("/v1/google/rtdn") {
+            if(!billingEnabled) { call.respond(HttpStatusCode.ServiceUnavailable,ApiError("BILLING_DISABLED"));return@post }
             if(!authenticate(call.request.headers[HttpHeaders.Authorization])) { call.respond(HttpStatusCode.Unauthorized, ApiError("Unauthorized")); return@post }
             val body = call.boundedBody(32_768)
             val envelope = wireJson.decodeFromString<PubSubEnvelope>(body)
@@ -93,15 +102,31 @@ fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
     }
 }
 fun main() {
-    fun env(name: String) = System.getenv(name)?.takeIf { it.isNotBlank() } ?: error("Missing environment variable: $name")
+    val settings=ServerEnvironment.load()
+    fun env(name: String) = settings.required(name)
+    fun envSet(name:String)=settings.list(name)
+    val billingEnabled=settings.flag("BILLING_ENABLED",true)
+    val marketEnabled=settings.flag("MARKET_ENABLED",false)
+    val port=settings.value("PORT")?.toInt() ?: 8080
+    require(port in 1..65535) {"PORT must be between 1 and 65535"}
+    val host=settings.value("HOST") ?: "0.0.0.0"
     val packageName = "com.fadetechs.conviene"
-    val store = PurchaseStore(env("JDBC_URL"), env("DB_USER"), env("DB_PASSWORD"))
-    store.initialize()
-    val play = GooglePlay(packageName)
-    val auth = PubSubAuth(env("PUBSUB_AUDIENCE"), env("PUBSUB_SERVICE_ACCOUNT"))
-    val server = embeddedServer(Netty, port = System.getenv("PORT")?.toInt() ?: 8080, host = "0.0.0.0") {
-        subscriptionApi(play::verify, store::save, auth::accepts, packageName)
+    // Validate external configuration before opening pools or initializing persistent tables.
+    val auth = if(billingEnabled) PubSubAuth(env("PUBSUB_AUDIENCE"),env("PUBSUB_SERVICE_ACCOUNT")) else null
+    val play = if(billingEnabled) GooglePlay(packageName,settings.value("GOOGLE_APPLICATION_CREDENTIALS")) else null
+    val clerk = if(marketEnabled) MarketAuth(env("CLERK_ISSUER"),settings.value("CLERK_AUDIENCE"),envSet("CLERK_AUTHORIZED_PARTIES"),envSet("CLERK_ADMIN_SUBJECTS"),envSet("CLERK_VIEWER_SUBJECTS")) else null
+    val ids = if(marketEnabled) ContributorIds(env("MARKET_HMAC_SECRET")) else null
+    val store = if(billingEnabled) PurchaseStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD")).also {it.initialize()} else null
+    val market = ids?.let {MarketStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD"),it).also { db->db.initialize() }}
+    val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
+    val server = embeddedServer(Netty, port = port, host = host) {
+        subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled)
+        if(market!=null && clerk!=null) {
+            val commerce = CommerceStore(market)
+            marketApi(market,clerk::authenticate,envSet("ADMIN_ORIGINS"),commerce)
+            commerceApi(commerce,clerk::authenticate)
+        }
     }
-    Runtime.getRuntime().addShutdownHook(Thread { server.stop(1000, 3000); store.close() })
+    Runtime.getRuntime().addShutdownHook(Thread { jobs?.close(); server.stop(1000, 3000); market?.close(); store?.close() })
     server.start(wait = true)
 }

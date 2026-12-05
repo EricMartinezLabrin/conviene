@@ -4,6 +4,10 @@ import com.fadetechs.conviene.core.Entitlement
 
 internal const val DEVELOPMENT_ACCESS_MS = 86_400_000L
 
+/** Independent sources: a failed or inactive Play purchase never removes server-granted access. */
+internal fun verifiedAccess(play: Entitlement, manual: Entitlement, now: Long): Entitlement =
+    listOf(play, manual).filter { it.permitsAnalysis(now) }.maxByOrNull { it.expiresAt } ?: play
+
 /** Debug grants have their own storage key and can never replace a verified Play purchase. */
 internal fun effectiveEntitlement(verified: Entitlement, developmentUntil: Long?, now: Long, debugBuild: Boolean): Entitlement {
     if (debugBuild && developmentUntil != null && now >= developmentUntil - DEVELOPMENT_ACCESS_MS && now < developmentUntil) {

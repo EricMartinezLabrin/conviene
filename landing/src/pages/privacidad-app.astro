@@ -1,0 +1,282 @@
+---
+import Layout from "../layouts/Layout.astro";
+import LegalNotice from "../components/LegalNotice.astro";
+import { readConfig } from "../config.mjs";
+import { legalPolicy, legalPublicationErrors } from "../legal-policy.mjs";
+const config = readConfig(import.meta.env);
+const pending = legalPublicationErrors(config).length > 0;
+---
+
+<Layout
+  title="Política de privacidad de la app — Conviene"
+  description="Conoce qué datos trata Conviene, cómo funcionan sus permisos y cómo solicitar la eliminación de tu cuenta y datos."
+  noindex={pending}
+>
+  <main id="contenido" class="wrap legal-page">
+    <span class="eyebrow">{"{ PRIVACIDAD DE LA APLICACIÓN }"}</span>
+    <h1>
+      Tus datos.
+      <br />
+      <span class="blue">Tu control.</span>
+    </h1>
+    <p>
+      Esta política describe el tratamiento de datos de la aplicación Android{" "}
+      <strong>Conviene</strong>, paquete <code>com.fadetechs.conviene</code>. La
+      privacidad de esta web y sus cookies se explica{" "}
+      <a href="/privacidad/">por separado</a>.
+    </p>
+    <LegalNotice />
+    <nav class="legal-toc" aria-label="Contenido de la política">
+      <a href="#pantalla">Lectura de pantalla</a>
+      <a href="#cuenta">Cuenta y compras</a>
+      <a href="#estadisticas">Estadísticas</a>
+      <a href="#conservacion">Conservación</a>
+      <a href="#derechos">Derechos y eliminación</a>
+    </nav>
+    <h2>Para qué utilizamos los datos</h2>
+    <p>
+      Conviene ayuda a evaluar ofertas de viaje y a registrar finanzas de
+      trabajo. Utiliza la información disponible y los costos que configuras
+      para generar estimaciones. No está afiliada a Uber, DiDi ni inDrive y no
+      acepta ni rechaza viajes por ti.
+    </p>
+    <h2 id="pantalla">Lectura de pantalla, accesibilidad y capturas</h2>
+    <p>
+      Solo después de aceptar el aviso de lectura, habilitar los permisos e
+      iniciar el radar, Conviene utiliza accesibilidad para leer contenido
+      visible de las plataformas habilitadas. En Android 11 o posterior puede
+      obtener capturas mediante ese servicio; la captura alternativa de Android
+      (MediaProjection) requiere autorización de una sesión.
+    </p>
+    <p>
+      La pantalla puede mostrar información del viaje o del pasajero. El texto y
+      las imágenes se procesan temporalmente en el teléfono mediante
+      reconocimiento local.{" "}
+      <strong>
+        Las capturas y el texto completo leído no se guardan ni se envían a
+        nuestro servidor.
+      </strong>{" "}
+      Se guardan localmente los campos numéricos de las ofertas reconocidas y su
+      evaluación.
+    </p>
+    <p>
+      Puedes detener el radar desde la app o su notificación, retirar el
+      consentimiento desde <strong>Inicio → Permisos y lectura</strong>,
+      deshabilitar accesibilidad en Android o detener la sesión de captura desde
+      el sistema. La autorización de lectura no activa la contribución
+      estadística.
+    </p>
+    <h2>Información que permanece en tu teléfono</h2>
+    <ul class="legal-list">
+      <li>Vehículo, costos, metas, mínimos y preferencias.</li>
+      <li>
+        Ofertas evaluadas, viajes, gastos, ingresos adicionales y jornadas
+        registrados.
+      </li>
+      <li>
+        Ubicación de estacionamiento, únicamente al solicitar guardar dónde
+        estacionaste y conceder el permiso. No hay seguimiento continuo ni
+        ubicación en segundo plano.
+      </li>
+      <li>
+        Preferencias de consentimiento y un marcador de identidad cifrado para
+        el acceso local después del primer ingreso.
+      </li>
+    </ul>
+    <p>
+      Las finanzas personales y la ubicación de estacionamiento no se
+      sincronizan con nuestro servidor. Los registros locales se separan por
+      cuenta. Cerrar sesión no borra esos registros. La copia automática de
+      seguridad de Android está desactivada.
+    </p>
+    <h2 id="cuenta">Cuenta, autenticación y acceso</h2>
+    <p>
+      Clerk gestiona la creación de cuenta y el inicio de sesión. Recibe los
+      datos de identidad que facilitas, como correo y nombre cuando corresponda,
+      y la información técnica necesaria para autenticarte. Nuestro servidor
+      valida la sesión para proteger las funciones en línea y controlar el
+      acceso. No solicitamos que envíes contraseñas por correo.
+    </p>
+    <h2>Suscripciones y registros comerciales</h2>
+    <p>
+      Google Play procesa las suscripciones y los pagos de la tienda. La app
+      envía por HTTPS el token de compra y el identificador del producto a
+      nuestro servidor para verificar vigencia con Google. El servidor almacena
+      un hash SHA-256 del token, producto, estado y fechas de verificación y
+      vencimiento; no almacena el token de compra en texto original ni recibe
+      los datos de tu tarjeta.
+    </p>
+    <p>
+      Cuando existe una venta o concesión de acceso registrada por el equipo
+      comercial, se pueden tratar el identificador de cuenta, nombre, país y, si
+      se proporcionan, correo y teléfono, además del importe, moneda, medio de
+      cobro, días concedidos y auditoría. El panel registra esos movimientos; no
+      procesa tarjetas. Estos registros no se borran al eliminar estadísticas de
+      ofertas.
+    </p>
+    <h2 id="estadisticas">Estadísticas: una decisión independiente</h2>
+    <p>
+      La contribución está desactivada inicialmente. En{" "}
+      <strong>Ajustes → Cuenta y estadísticas</strong> puedes elegir una ciudad
+      y aceptar compartir país, región, plataforma, servicio, moneda, fecha o
+      franja horaria, tarifa, distancias y tiempos disponibles, completitud y
+      confirmación de ofertas. Las ofertas simuladas no se envían.
+    </p>
+    <p>
+      No se aportan al mercado nombres de pasajeros, direcciones, coordenadas
+      GPS, capturas, texto OCR, finanzas, metas ni jornadas personales. El
+      servidor transforma la identidad de cuenta en un identificador seudónimo
+      para gestionar aportaciones y consentimiento.{" "}
+      <strong>Seudónimo no significa anónimo.</strong>
+    </p>
+    <p>
+      Desactivar la contribución detiene nuevos envíos y elimina la cola
+      pendiente del teléfono. Si no hay conexión, la revocación debe confirmarse
+      en el servidor al recuperar conexión y sesión válida.
+    </p>
+    <h2>Permisos de Android</h2>
+    <ul class="legal-list">
+      <li>
+        <strong>Accesibilidad y mostrar sobre otras apps:</strong> lectura de
+        ofertas y panel de evaluación, con consentimiento previo.
+      </li>
+      <li>
+        <strong>Servicios en primer plano y notificaciones:</strong> mantener e
+        identificar la sesión del radar o captura y permitir detenerla.
+      </li>
+      <li>
+        <strong>
+          Ubicación aproximada o precisa mientras usas la función:
+        </strong>{" "}
+        guardar el estacionamiento que solicitas.
+      </li>
+      <li>
+        <strong>Internet:</strong> inicio de sesión, comprobación de acceso y
+        servicios en línea, incluida la contribución voluntaria.
+      </li>
+    </ul>
+    <p>
+      Puedes revocar permisos desde Android. Algunas funciones dejarán de estar
+      disponibles al hacerlo.
+    </p>
+    <h2>Proveedores, comunicaciones y seguridad</h2>
+    {legalPolicy.legalBasis && <p>{legalPolicy.legalBasis}</p>}
+    <p>
+      Utilizamos <a href="https://clerk.com/legal/privacy">Clerk</a> para
+      autenticación,{" "}
+      <a href="https://policies.google.com/privacy">Google Play</a> para compras
+      y Google ML Kit para reconocimiento de texto local. ML Kit puede tratar
+      métricas técnicas y de diagnóstico del SDK conforme a la{" "}
+      <a href="https://developers.google.com/ml-kit/terms">
+        información de Google
+      </a>
+      . El reconocimiento local no implica que todos los SDK funcionen sin
+      comunicaciones de diagnóstico.
+    </p>
+    <p>
+      No mostramos publicidad en la app. Google Analytics y Meta Pixel de esta
+      landing son integraciones web opcionales, sujetas a{" "}
+      <a href="/privacidad/">tu consentimiento web</a>; no se incorporan a
+      Android por visitar esta página. Los datos pueden comunicarse también
+      cuando exista una obligación legal aplicable.
+    </p>
+    <p>
+      Las comunicaciones con el servidor de producción utilizan HTTPS; los
+      accesos administrativos están restringidos. Ningún sistema puede
+      garantizar seguridad absoluta.
+    </p>
+    {legalPolicy.hosting && <p>{legalPolicy.hosting}</p>}
+    {legalPolicy.internationalTransfers && (
+      <p>{legalPolicy.internationalTransfers}</p>
+    )}
+    <h2 id="conservacion">Conservación de los datos</h2>
+    <p>
+      Los registros locales permanecen en el dispositivo hasta que elimines los
+      datos correspondientes, borres el almacenamiento de Conviene desde Android
+      o desinstales la app. Borrar el almacenamiento o desinstalar elimina los
+      datos locales de todas las cuentas en ese dispositivo; guarda antes lo que
+      necesites conservar.
+    </p>
+    {legalPolicy.accountRetention && (
+      <p>
+        <strong>Cuenta y autenticación:</strong> {legalPolicy.accountRetention}
+      </p>
+    )}
+    {legalPolicy.subscriptionRetention && (
+      <p>
+        <strong>Verificación de suscripciones:</strong>{" "}
+        {legalPolicy.subscriptionRetention}
+      </p>
+    )}
+    {legalPolicy.commercialRetention && (
+      <p>
+        <strong>Ventas y concesiones de acceso:</strong>{" "}
+        {legalPolicy.commercialRetention}
+      </p>
+    )}
+    {legalPolicy.statisticsRetention && (
+      <p>
+        <strong>Aportaciones y agregados estadísticos:</strong>{" "}
+        {legalPolicy.statisticsRetention}
+      </p>
+    )}
+    <p>
+      La auditoría administrativa de mercado tiene una limpieza de 90 días y las
+      métricas técnicas de ingestión de 30 días. Los resúmenes estadísticos se
+      conservan según los periodos publicados por el responsable; la limpieza
+      por particiones puede añadir un intervalo. Los registros comerciales y las
+      verificaciones de compra tienen una conservación distinta.
+    </p>
+    {legalPolicy.backupRetention && (
+      <p>
+        <strong>Copias de respaldo:</strong> {legalPolicy.backupRetention}
+      </p>
+    )}
+    {pending && (
+      <p>
+        Los plazos definitivos de cuenta, compras, ventas, estadísticas y
+        respaldos se completarán en este documento antes del lanzamiento.
+      </p>
+    )}
+    <h2 id="derechos">Tus derechos y eliminación</h2>
+    <p>
+      Puedes solicitar información, acceso, rectificación o actualización,
+      eliminación o cancelación, oposición y las demás medidas que correspondan
+      a la legislación aplicable. Puedes retirar los consentimientos opcionales
+      sin que ello borre automáticamente los registros ya tratados. Para
+      proteger tu cuenta, verificaremos la identidad con la información mínima
+      necesaria.
+    </p>
+    <p>
+      <a href="/eliminar-cuenta/">
+        Solicita aquí eliminar tu cuenta y los datos asociados
+      </a>
+      . No necesitas tener instalada la app para iniciar la solicitud. Si un
+      dato debe conservarse por una obligación aplicable, te informaremos de las
+      categorías y el motivo.
+    </p>
+    <p>
+      El botón <strong>Eliminar mis aportaciones del servidor</strong> borra
+      originales estadísticos aún conservados y permite reconstruir resúmenes
+      recientes. No elimina por sí mismo la cuenta Clerk, compras ni finanzas
+      locales. Algunos resúmenes históricos ya no permiten separar la aportación
+      individual; las solicitudes sobre ellos requieren revisión específica, sin
+      asumir que su seudonimización excluye tus derechos.
+    </p>
+    {legalPolicy.requestHandling && <p>{legalPolicy.requestHandling}</p>}
+    <h2>Cambios en esta política</h2>
+    <p>
+      Publicaremos las actualizaciones en esta misma página y actualizaremos la
+      fecha del documento. Cuando corresponda, los cambios de finalidad o
+      consentimiento se comunicarán antes de aplicar el nuevo tratamiento.
+    </p>
+    <div class="legal-actions">
+      <a class="button" href="/eliminar-cuenta/">
+        Eliminar cuenta y datos ↗
+      </a>
+      <a class="button" href="/terminos/">
+        Condiciones de uso
+      </a>
+    </div>
+  </main>
+</Layout>

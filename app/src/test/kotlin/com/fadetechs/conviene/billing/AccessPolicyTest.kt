@@ -4,6 +4,15 @@ import com.fadetechs.conviene.core.Entitlement
 import kotlin.test.*
 
 class AccessPolicyTest {
+    @Test fun serverGrantedAccessWorksInReleaseAndSurvivesInactivePlay() {
+        val now = 1_000_000L
+        val manual = Entitlement(true,now+7*86_400_000L,now,"MANUAL_ACTIVE")
+        assertEquals(manual,effectiveEntitlement(verifiedAccess(Entitlement(),manual,now),null,now,false))
+        val play = Entitlement(true,now+30*86_400_000L,now,"SUBSCRIPTION_STATE_ACTIVE")
+        assertEquals(play,verifiedAccess(play,manual,now))
+        assertFalse(verifiedAccess(Entitlement(),manual,now+86_400_000L).permitsAnalysis(now+86_400_000L))
+        assertEquals(play,verifiedAccess(play,manual.copy(active=false),now))
+    }
     private val now = 1_000_000L
     private val until = now + DEVELOPMENT_ACCESS_MS
     @Test fun debugCanUseLocalAccessWithoutPurchase() {

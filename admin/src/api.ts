@@ -1,0 +1,25 @@
+export type TokenProvider = () => Promise<string | null>;
+export function makeApi(base: string, getToken: TokenProvider) {
+  const url = new URL(base);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('La API requiere HTTPS');
+  if(url.username || url.password || url.search || url.hash) throw new Error('URL de API inválida');
+  return async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+    if(!path.startsWith('/v1/') || path.includes('..')) throw new Error('Ruta inválida');
+    const token = await getToken();
+    if (!token) throw new Error('Inicia sesión para continuar');
+    const response = await fetch(base.replace(/\/$/,'') + path, {method,redirect:'error',headers:{Authorization:`Bearer ${token}`,Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+    if (!response.ok) {
+      const detail=await response.json().catch(()=>null) as {error?:string}|null;
+      const messages:Record<string,string>={ASSIGNMENT_IMMUTABLE:'El rango, país y superior de un miembro existente no pueden cambiarse. Puedes desactivarlo.',SALE_REQUEST_CONFLICT:'Este registro ya se guardó con otros datos. Actualiza el reporte antes de crear otra venta.',CUSTOMER_REQUEST_CONFLICT:'Este cliente ya se guardó con otros datos. Búscalo antes de registrarlo otra vez.',STAFF_DISABLED:'Tu acceso comercial está desactivado.',TEAM_DISABLED:'El acceso de tu equipo está desactivado.',CUSTOMER_NOT_FOUND:'El cliente no existe dentro de tu alcance.',COUNTRY_SCOPE_REQUIRED:'Tu rango no permite consultar estas estadísticas.',TEAM_SCOPE_REQUIRED:'Solo puedes administrar vendedores de tu propio equipo.'};
+      throw new Error((detail?.error&&messages[detail.error]) || (response.status === 403 ? 'Esta cuenta no tiene permiso para esta operación' : response.status === 401 ? 'La sesión venció. Inicia sesión nuevamente' : `No se pudo completar la operación (${response.status})`));
+    }
+    return await response.json() as T;
+  };
+}
+export interface Reference {
+ id:string; country:'MX'|'CL'; platform:'UBER'|'DIDI'|'INDRIVE'; serviceType:string; fareBasis:string; metric:string; value:string;
+ source:string; sourceUrl:string; methodology:string; validFrom:number; validUntil:number; provisional:boolean; published:boolean; scope:string; confidence:string;
+}
+export interface Stats {availability:string;source?:string;median?:string;meanOfRatios?:string;sampleSize:number;contributors:number;currency:string;confidence:string;limitations:string[];updatedAt?:number;filter?:{from:number;until:number};percentileValue?:string;ratioOfTotals?:string;excluded?:number;minimum?:string;maximum?:string}
+export interface Health {rawRows:number;pendingHours:number;storageBytes:number;partitions:number;acceptedLastMinute?:number;duplicatesLastMinute?:number;receivedToday?:number;oldestPendingAt?:number;activeConnections?:number;idleConnections?:number;indexBytes?:number;jobs:{name:string;lastSuccess:number|null;lastFailure:number|null;errorCode:string|null}[]}
+export const policyLabels:Record<string,string>={minimumRegions:'Regiones mínimas para publicar un dato nacional',rawDays:'Ofertas individuales · días',hourlyDays:'Agregados horarios · días',dailyMonths:'Agregados diarios · meses',monthlyYears:'Agregados mensuales · años',minimumOffers:'Muestra mínima · ofertas',minimumAccounts:'Diversidad mínima · cuentas',localOffers:'Prioridad local · ofertas',localAccounts:'Prioridad local · cuentas',localDays:'Prioridad local · días',windowDays:'Ventana reciente · días',dailyAccountCap:'Máximo por cuenta y día',warningPercent:'Advertencia · porcentaje sobre referencia'};

@@ -14,3 +14,16 @@ service-account*.json
 .npm-cache/*
 .pnpm-store/*
 */node_modules/*
+**/node_modules/
+admin/dist/
+**/.env.local
+**/.env.*.local
+.clerk/
+*/node_modules/*
+.pnpm-store/*
+.npm-cache/
+landing/dist/
+landing/.astro/
+landing/playwright-report/
+landing/test-results/
+landing/.test-dist/

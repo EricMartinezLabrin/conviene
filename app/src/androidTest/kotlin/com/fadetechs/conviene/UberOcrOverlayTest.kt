@@ -21,6 +21,11 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class UberOcrOverlayTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun uberRadarAndNormalCardsPassThroughRealOcrAndDisplayTheirOwnEvaluation() = runBlocking {

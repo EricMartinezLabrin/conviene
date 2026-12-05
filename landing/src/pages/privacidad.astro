@@ -1,0 +1,97 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { readConfig } from "../config.mjs";
+import LegalNotice from "../components/LegalNotice.astro";
+import { legalPolicy, legalPublicationErrors } from "../legal-policy.mjs";
+const config = readConfig(import.meta.env);
+---
+
+<Layout
+  title="Privacidad web y cookies — Conviene"
+  description="Cómo funciona la privacidad y cómo elegir las cookies opcionales en la web de Conviene."
+  noindex={legalPublicationErrors(config).length > 0}
+>
+  <main id="contenido" class="wrap legal-page">
+    <span class="eyebrow">{"{ TUS DATOS, TU DECISIÓN }"}</span>
+    <h1>
+      Privacidad web
+      <br />y <span class="blue">cookies.</span>
+    </h1>
+    <p>
+      Esta página describe el tratamiento de datos en la landing de Conviene. La
+      política de la aplicación es un documento separado.
+      {config.appPrivacyUrl && (
+        <a href={config.appPrivacyUrl}> Consulta la política de la app.</a>
+      )}
+    </p>
+    <LegalNotice />
+    <h2>Lo necesario para servir esta web</h2>
+    <p>
+      El proveedor de alojamiento puede procesar la dirección IP, fecha, ruta
+      solicitada y datos técnicos del navegador para entregar la página y
+      proteger el servicio. Los registros y su conservación dependen del
+      alojamiento elegido y deben documentarse antes del lanzamiento.
+    </p>
+    {legalPolicy.hosting && <p>{legalPolicy.hosting}</p>}
+    {legalPolicy.internationalTransfers && (
+      <p>{legalPolicy.internationalTransfers}</p>
+    )}
+    <h2>Tu elección de cookies</h2>
+    <p>
+      Guardamos tu elección en el navegador bajo la clave{" "}
+      <code>conviene:consent:v1</code>, con una vigencia máxima de 180 días. No
+      necesitas aceptar analítica ni publicidad para navegar, descargar la app o
+      abrir Google Play.
+    </p>
+    <h2>Google Analytics, solo con tu permiso</h2>
+    <p>
+      Si está configurado y aceptas analítica, Google Analytics recibe eventos
+      de visita y clics en descarga, suscripción y soporte. No enviamos el
+      contenido de formularios ni direcciones de correo como parámetros de
+      eventos. La configuración de esta web no permite Google Signals ni
+      personalización publicitaria de Google. Desactiva las mediciones mejoradas
+      que no necesites en tu propiedad de Analytics.
+    </p>
+    <p>
+      Google puede utilizar cookies como <code>_ga</code> para distinguir
+      visitas. Revisa la conservación y los plazos de cookies de la propiedad
+      antes de publicar.{" "}
+      <a href="https://policies.google.com/privacy">Política de Google</a>.
+    </p>
+    <h2>Meta Pixel, solo con tu permiso</h2>
+    <p>
+      Si está configurado y aceptas publicidad, Meta recibe visitas y eventos de
+      intención de descarga o suscripción para medir campañas. Puede tratar
+      datos del navegador, URL visitada, dirección IP y cookies como{" "}
+      <code>_fbp</code>. No activamos coincidencias avanzadas desde el código de
+      esta web.{" "}
+      <a href="https://www.facebook.com/privacy/policy/">Política de Meta</a>.
+    </p>
+    <h2>Cambiar o retirar el consentimiento</h2>
+    <p>
+      Puedes cambiar tu elección cuando quieras. Al retirar permisos se detiene
+      la carga futura de los rastreadores y se eliminan las cookies de medición
+      accesibles desde este dominio. Puedes borrar otros datos desde la
+      configuración de tu navegador; retirar el consentimiento no borra
+      automáticamente datos ya recibidos por los proveedores.
+    </p>
+    <button class="button" data-cookie-settings>
+      Configurar cookies
+    </button>
+    <h2>Descargas y compras</h2>
+    <p>
+      Google Play gestiona sus propias cuentas, descargas y pagos. Un clic en
+      esta web no confirma una instalación ni una compra. Esta landing no recibe
+      tarjetas, contraseñas ni tokens de compra.
+    </p>
+    <h2>Actualizaciones y solicitudes</h2>
+    <p>
+      Publicaremos los cambios en esta misma página y actualizaremos la fecha
+      del documento. Puedes consultar la{" "}
+      <a href="/privacidad-app/">política de la app</a>o iniciar una{" "}
+      <a href="/eliminar-cuenta/">solicitud de eliminación de cuenta y datos</a>
+      .
+    </p>
+    {legalPolicy.legalBasis && <p>{legalPolicy.legalBasis}</p>}
+  </main>
+</Layout>

@@ -2,6 +2,7 @@ package com.fadetechs.conviene.server
 
 import com.fadetechs.conviene.core.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.server.testing.*
 import kotlinx.serialization.encodeToString
@@ -9,6 +10,15 @@ import kotlinx.serialization.json.Json
 import kotlin.test.*
 
 class SubscriptionTest {
+    @Test fun disabledBillingDoesNotVerifyGrantAccessOrAcknowledgeNotifications() = testApplication {
+        application {subscriptionApi({error("Must not verify a purchase")},{_,_,_->error("Must not save a purchase")},{error("Must not contact Google")},"com.fadetechs.conviene",billingEnabled=false)}
+        assertEquals(HttpStatusCode.OK,client.get("/health").status)
+        for(path in listOf("/v1/purchases/verify","/v1/google/rtdn")) {
+            val response=client.post(path){setBody("not even a valid request")}
+            assertEquals(HttpStatusCode.ServiceUnavailable,response.status)
+            assertEquals("BILLING_DISABLED",Json.decodeFromString<ApiError>(response.bodyAsText()).error)
+        }
+    }
     private fun response(state: String, product: String = PRODUCT) = """{"subscriptionState":"$state","acknowledgementState":"ACKNOWLEDGEMENT_STATE_PENDING","lineItems":[{"productId":"$product","expiryTime":"2030-01-01T00:00:00Z"}]}"""
     @Test fun policy() {
         for(state in listOf("ACTIVE", "IN_GRACE_PERIOD", "CANCELED")) assertTrue(SubscriptionPolicy.parse(response("SUBSCRIPTION_STATE_$state"), 1000).entitlement.active)

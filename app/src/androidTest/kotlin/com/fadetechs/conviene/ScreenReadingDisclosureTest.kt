@@ -23,6 +23,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScreenReadingDisclosureTest {
+    @org.junit.Before fun bindFixtureAccount() {
+        kotlinx.coroutines.runBlocking {
+            com.fadetechs.conviene.data.Preferences(androidx.test.core.app.ApplicationProvider.getApplicationContext()).bindAccount("instrumentation-driver", false)
+        }
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun accessibilitySettingsOpenOnlyAfterAffirmativeConsent() {
@@ -37,7 +42,7 @@ class ScreenReadingDisclosureTest {
             true,
         )
         try {
-            compose.onNodeWithText("Revisar").performScrollTo().performClick()
+            compose.onNodeWithText("Permisos").performScrollTo().performClick()
             fun request() = compose.onNodeWithText("Accesibilidad:", substring = true).performScrollTo().performClick()
             request()
             compose.onNodeWithText("Lectura mediante accesibilidad").assertIsDisplayed()
@@ -76,7 +81,7 @@ class ScreenReadingDisclosureTest {
             true,
         )
         try {
-            compose.onNodeWithText("Revisar").performScrollTo().performClick()
+            compose.onNodeWithText("Permisos").performScrollTo().performClick()
             fun request() = compose.onNodeWithText("Autorizar sesión OCR").performScrollTo().performClick()
             request()
             compose.onNodeWithText("Captura de pantalla para OCR").assertIsDisplayed()
@@ -106,6 +111,7 @@ class ScreenReadingDisclosureTest {
             vm.radar.active.value = true
         }
         try {
+            compose.onNodeWithText("Permisos").performScrollTo().performClick()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("revoke_screen_reading").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("revoke_screen_reading").performScrollTo().performClick()
             compose.waitUntil(5_000) { !vm.radar.active.value && !runBlocking { prefs.screenReadingConsent.first() } }

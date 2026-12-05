@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Conviene — Rediseño UX/UI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              950: '#090B0E',
+              900: '#101419',
+              850: '#161B22',
+              800: '#1E252E',
+              700: '#2A3441',
+            },
+            brand: {
+              green: '#22C55E',
+              amber: '#F59E0B',
+              red: '#EF4444',
+              blue: '#38BDF8',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #050608;
+      color: #F3F4F6;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2A3441;
+      border-radius: 9999px;
+    }
+    @keyframes radarPulse {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.45); opacity: 0; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+    .animate-radar {
+      animation: radarPulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    .tab-content {
+      display: none;
+      animation: fadeIn 0.2s ease-out;
+    }
+    .tab-content.active {
+      display: block;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center sm:py-6">
+
+  <!-- Contenedor Marco Móvil (Responsive: Fullscreen en móvil, Marco elegante en desktop) -->
+  <div class="w-full max-w-[430px] h-[100dvh] sm:h-[850px] bg-surface-950 sm:rounded-[36px] sm:border sm:border-surface-800 shadow-2xl flex flex-col overflow-hidden relative">
+
+    <!-- Top Status & Header Bar -->
+    <header class="px-5 pt-4 pb-3 bg-surface-950/90 backdrop-blur-md border-b border-surface-800/70 flex items-center justify-between z-20 shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-brand-green/15 border border-brand-green/30 flex items-center justify-center text-brand-green font-extrabold text-base">
+          C
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-base font-bold tracking-tight text-white">Conviene</h1>
+            <span id="header-country-badge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-surface-800 text-gray-300 border border-surface-700">MXN</span>
+          </div>
+          <p class="text-[11px] text-gray-400 leading-none mt-0.5" id="header-subtitle">Tampico · Análisis local</p>
+        </div>
+      </div>
+
+      <!-- Píldora rápida de estado Premium / Dev + Migración -->
+      <div class="flex items-center gap-2">
+        <button onclick="openModal('modal-migration')" title="Importar datos locales" class="p-2 rounded-xl bg-surface-900 border border-surface-800 text-gray-400 hover:text-white transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+        </button>
+        <button onclick="openModal('modal-premium')" id="premium-pill" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold hover:bg-amber-500/20 transition">
+          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+          <span id="premium-pill-text">Pro Dev</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Área Principal Scrolleable -->
+    <main class="flex-1 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
+
+      <!-- ========================================================= -->
+      <!-- SECCIÓN 1: RADAR (INICIO)                                 -->
+      <!-- ========================================================= -->
+      <section id="tab-radar" class="tab-content active space-y-4">
+
+        <!-- Tarjeta Hero: Control del Radar + Simulación Directa -->
+        <div id="radar-card" class="rounded-3xl bg-surface-900 border border-surface-800 p-5 transition-all duration-300 relative overflow-hidden">
+          <div class="flex items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span id="radar-dot" class="w-2.5 h-2.5 rounded-full bg-gray-500"></span>
+                <span id="radar-badge" class="text-xs font-semibold uppercase tracking-wider text-gray-400">Radar en pausa</span>
+              </div>
+              <h2 id="radar-title" class="text-xl font-bold text-white">Listo para detectar</h2>
+              <p id="radar-desc" class="text-xs text-gray-400">Toca el botón para analizar ofertas en pantalla.</p>
+            </div>
+
+            <!-- Botón Gigante Play / Stop -->
+            <button onclick="toggleRadar()" id="radar-toggle-btn" class="relative w-16 h-16 rounded-2xl bg-brand-green text-surface-950 flex items-center justify-center shadow-lg shadow-brand-green/20 active:scale-95 transition shrink-0">
+              <span id="radar-pulse-ring" class="hidden absolute inset-0 rounded-2xl bg-brand-green animate-radar"></span>
+              <svg id="icon-play" class="w-8 h-8 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="icon-stop" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+            </button>
+          </div>
+
+          <!-- Fila de Chips de Permisos Compactos (Reemplaza el bloque gigante de texto) -->
+          <div class="mt-4 pt-3.5 border-t border-surface-800/80 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button onclick="togglePermission('overlay')" id="chip-overlay" class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-brand-green/10 text-brand-green border border-brand-green/25">
+                <span>✓</span> Overlay
+              </button>
+              <button onclick="togglePermission('access')" id="chip-access" class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-brand-green/10 text-brand-green border border-brand-green/25">
+                <span>✓</span> Lectura
+              </button>
+              <button onclick="togglePermission('notif')" id="chip-notif" class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                <span>!</span> Avisos
+              </button>
+            </div>
+            <button onclick="openModal('modal-permissions')" class="text-xs font-semibold text-gray-300 hover:text-white underline underline-offset-2 shrink-0">
+              Permisos
+            </button>
+          </div>
+
+          <!-- Botón Secundario: Simular Oferta (Preview del Overlay) -->
+          <button onclick="simulateOffer()" class="mt-3 w-full py-2.5 px-4 rounded-xl bg-surface-850 hover:bg-surface-800 border border-surface-700/80 text-xs font-semibold text-gray-200 flex items-center justify-center gap-2 transition active:scale-[0.99]">
+            <svg class="w-4 h-4 text-brand-blue" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            Probar tarjeta flotante (Simular oferta)
+          </button>
+        </div>
+
+        <!-- Tarjeta: Progreso de Meta Diaria (Visual & Escaneable) -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 p-5 space-y-4">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-medium text-gray-400">Utilidad libre hoy</span>
+              <div class="flex items-baseline gap-2 mt-0.5">
+                <span id="home-net-profit" class="text-3xl font-extrabold text-brand-green tracking-tight">$0.00</span>
+                <span class="text-xs text-gray-400">/ <span id="home-goal-label">$800</span> meta</span>
+              </div>
+            </div>
+            <span id="home-goal-pct" class="px-2.5 py-1 rounded-xl bg-surface-850 border border-surface-800 text-xs font-bold text-gray-300">0%</span>
+          </div>
+
+          <!-- Barra de progreso limpia -->
+          <div class="w-full h-2.5 bg-surface-850 rounded-full overflow-hidden">
+            <div id="home-goal-bar" class="h-full bg-brand-green rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+
+          <!-- Grid de 3 Métricas Clave (Adiós texto corrido) -->
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <div class="p-2.5 rounded-2xl bg-surface-850/90 border border-surface-800/80">
+              <p class="text-[11px] text-gray-400">Promedio</p>
+              <p id="home-avg-km" class="text-sm font-bold text-white mt-0.5">— /km</p>
+            </div>
+            <div class="p-2.5 rounded-2xl bg-surface-850/90 border border-surface-800/80">
+              <p class="text-[11px] text-gray-400">Evaluados</p>
+              <p class="text-sm font-bold text-white mt-0.5"><span id="home-completed-count">0</span> / <span id="home-evaluated-count">121</span></p>
+            </div>
+            <div class="p-2.5 rounded-2xl bg-surface-850/90 border border-surface-800/80">
+              <p class="text-[11px] text-gray-400">Gasolina est.</p>
+              <p id="home-fuel-cost" class="text-sm font-bold text-amber-400 mt-0.5">$0.00</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tarjeta: Control de Jornada + Registro Rápido -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div id="shift-icon-box" class="w-10 h-10 rounded-2xl bg-surface-850 border border-surface-800 flex items-center justify-center text-gray-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              </div>
+              <div>
+                <h3 id="shift-status-text" class="text-sm font-bold text-white">Jornada sin iniciar</h3>
+                <p class="text-xs text-gray-400">En viaje: <span id="shift-time" class="text-gray-200 font-medium">0 min</span></p>
+              </div>
+            </div>
+
+            <button onclick="toggleShift()" id="shift-btn" class="px-4 py-2 rounded-xl bg-white text-surface-950 text-xs font-bold hover:bg-gray-200 active:scale-95 transition">
+              Iniciar turno
+            </button>
+          </div>
+
+          <!-- Botones de Acción Manual Rápida -->
+          <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-surface-800/80">
+            <button onclick="openModal('modal-add-trip')" class="py-2.5 px-3 rounded-xl bg-brand-green/15 hover:bg-brand-green/25 border border-brand-green/30 text-brand-green text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <span>+</span> Registrar viaje
+            </button>
+            <button onclick="openModal('modal-add-expense')" class="py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <span>+</span> Registrar gasto
+            </button>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- SECCIÓN 2: FINANZAS                                       -->
+      <!-- ========================================================= -->
+      <section id="tab-finances" class="tab-content space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-bold text-white">Finanzas</h2>
+          <!-- Selector de Período Compacto -->
+          <div class="flex bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs font-semibold">
+            <button onclick="setFinancePeriod('hoy', this)" class="fin-period-btn px-2.5 py-1 rounded-lg bg-surface-800 text-white">Hoy</button>
+            <button onclick="setFinancePeriod('semana', this)" class="fin-period-btn px-2.5 py-1 rounded-lg text-gray-400 hover:text-white">Semana</button>
+            <button onclick="setFinancePeriod('mes', this)" class="fin-period-btn px-2.5 py-1 rounded-lg text-gray-400 hover:text-white">Mes</button>
+          </div>
+        </div>
+
+        <!-- Dos Perspectivas Claras en Tarjetas Paralelas (Elimina el párrafo confuso) -->
+        <div class="grid grid-cols-2 gap-3">
+          <!-- Tarjeta 1: Utilidad Operativa -->
+          <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-gray-400">Utilidad estimada</span>
+              <span class="w-2 h-2 rounded-full bg-brand-green"></span>
+            </div>
+            <p id="fin-est-profit" class="text-2xl font-extrabold text-brand-green">$0.00</p>
+            <div class="text-[11px] text-gray-400 space-y-0.5 pt-1 border-t border-surface-800">
+              <div class="flex justify-between"><span>Cobrado:</span><span id="fin-gross" class="text-gray-200">$0</span></div>
+              <div class="flex justify-between"><span>Costo est.:</span><span id="fin-est-cost" class="text-gray-200">-$0</span></div>
+            </div>
+          </div>
+
+          <!-- Tarjeta 2: Flujo de Caja Real -->
+          <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-gray-400">Caja real</span>
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            </div>
+            <p id="fin-cash-result" class="text-2xl font-extrabold text-amber-400">$0.00</p>
+            <div class="text-[11px] text-gray-400 space-y-0.5 pt-1 border-t border-surface-800">
+              <div class="flex justify-between"><span>Cobrado:</span><span id="fin-gross-2" class="text-gray-200">$0</span></div>
+              <div class="flex justify-between"><span>Gastos reg.:</span><span id="fin-real-expenses" class="text-gray-200">-$0</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Resumen de Actividad -->
+        <div class="rounded-2xl bg-surface-900 border border-surface-800 px-4 py-3 flex items-center justify-between text-xs">
+          <span class="text-gray-400"><strong id="fin-trips-count" class="text-white">0</strong> viajes · <strong id="fin-km-total" class="text-white">0.0</strong> km</span>
+          <span class="text-brand-green font-semibold" id="fin-rate-summary">—/km · —/h</span>
+        </div>
+
+        <!-- Mini Gráfica Visual de Rendimiento -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-gray-200">Balance por día</h3>
+            <div class="flex items-center gap-3 text-[10px] text-gray-400">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-brand-green"></span> Utilidad</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Costo</span>
+            </div>
+          </div>
+          <div id="finance-chart" class="h-28 flex items-end justify-between gap-2 pt-4 px-1">
+            <!-- Barras generadas dinámicamente -->
+          </div>
+        </div>
+
+        <!-- Historial con Pestañas Limpias -->
+        <div class="space-y-3">
+          <div class="flex gap-2">
+            <button onclick="setHistoryTab('viajes', this)" class="hist-tab-btn px-3.5 py-1.5 rounded-xl bg-brand-green/15 text-brand-green border border-brand-green/30 text-xs font-bold">Viajes</button>
+            <button onclick="setHistoryTab('gastos', this)" class="hist-tab-btn px-3.5 py-1.5 rounded-xl bg-surface-900 text-gray-400 border border-surface-800 text-xs font-semibold">Gastos</button>
+            <button onclick="setHistoryTab('adicionales', this)" class="hist-tab-btn px-3.5 py-1.5 rounded-xl bg-surface-900 text-gray-400 border border-surface-800 text-xs font-semibold">Bonos</button>
+          </div>
+
+          <div id="finance-list" class="space-y-2">
+            <!-- Lista dinámica -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- SECCIÓN 3: MERCADO & AUTO (HERRAMIENTAS)                  -->
+      <!-- ========================================================= -->
+      <section id="tab-market" class="tab-content space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-xl font-bold text-white">Mercado y Auto</h2>
+            <p class="text-xs text-gray-400">Tarifas de referencia y ubicación de vehículo</p>
+          </div>
+        </div>
+
+        <!-- Módulo 1: Referencias de Mercado -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white">Referencias por App</h3>
+            <span class="text-[11px] px-2 py-0.5 rounded-md bg-brand-blue/15 text-brand-blue font-semibold">Comunidad</span>
+          </div>
+
+          <!-- Filtros Rápidos -->
+          <div class="space-y-2">
+            <div class="grid grid-cols-3 gap-1.5">
+              <button onclick="selectMarketFilter('app', 'Uber', this)" class="mkt-app-btn py-1.5 rounded-xl bg-brand-green/20 border border-brand-green/40 text-brand-green text-xs font-bold">Uber</button>
+              <button onclick="selectMarketFilter('app', 'inDrive', this)" class="mkt-app-btn py-1.5 rounded-xl bg-surface-850 border border-surface-800 text-gray-400 text-xs font-semibold">inDrive</button>
+              <button onclick="selectMarketFilter('app', 'DiDi', this)" class="mkt-app-btn py-1.5 rounded-xl bg-surface-850 border border-surface-800 text-gray-400 text-xs font-semibold">DiDi</button>
+            </div>
+
+            <div class="flex gap-1.5 overflow-x-auto pb-1">
+              <button onclick="selectMarketFilter('city', 'Tampico', this)" class="mkt-city-btn px-3 py-1 rounded-lg bg-surface-800 text-white text-xs font-semibold shrink-0">Tampico</button>
+              <button onclick="selectMarketFilter('city', 'Nacional', this)" class="mkt-city-btn px-3 py-1 rounded-lg bg-surface-850 text-gray-400 text-xs font-medium shrink-0">Nacional</button>
+              <button onclick="selectMarketFilter('city', 'CDMX', this)" class="mkt-city-btn px-3 py-1 rounded-lg bg-surface-850 text-gray-400 text-xs font-medium shrink-0">CDMX</button>
+            </div>
+          </div>
+
+          <!-- Resultado Instantáneo (Sin botón extra innecesario) -->
+          <div id="market-stats-box" class="p-3.5 rounded-2xl bg-surface-850 border border-surface-800 grid grid-cols-2 gap-3">
+            <div>
+              <p class="text-[11px] text-gray-400">Promedio por km</p>
+              <p id="mkt-km-val" class="text-xl font-extrabold text-white mt-0.5">$9.40 <span class="text-xs font-normal text-gray-400">/km</span></p>
+            </div>
+            <div>
+              <p class="text-[11px] text-gray-400">Promedio por hora</p>
+              <p id="mkt-hr-val" class="text-xl font-extrabold text-brand-green mt-0.5">$148 <span class="text-xs font-normal text-gray-400">/h</span></p>
+            </div>
+          </div>
+
+          <button onclick="applyMarketToRules()" class="w-full py-2.5 rounded-xl bg-surface-850 hover:bg-surface-800 border border-surface-700 text-xs font-semibold text-brand-blue transition">
+            Usar estos valores en mi Semáforo →
+          </button>
+        </div>
+
+        <!-- Módulo 2: ¿Dónde estacioné? (Integrado limpiamente) -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-brand-blue/15 text-brand-blue flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-white">¿Dónde estacioné?</h3>
+                <p class="text-[11px] text-gray-400">Guardado 100% local en tu teléfono</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="parking-saved-card" class="p-3 rounded-2xl bg-surface-850 border border-surface-800 flex items-center justify-between">
+            <div>
+              <p id="parking-coords" class="text-xs font-mono font-semibold text-gray-200">22.30632, -97.86884</p>
+              <p id="parking-time" class="text-[11px] text-gray-400 mt-0.5">Guardado: Hoy 20:06</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="openMaps()" class="px-3 py-1.5 rounded-xl bg-brand-blue text-surface-950 text-xs font-bold hover:opacity-90">
+                Mapas
+              </button>
+              <button onclick="clearParking()" class="p-1.5 rounded-xl bg-surface-800 text-gray-400 hover:text-brand-red" title="Borrar">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button onclick="saveParking()" class="w-full py-2.5 rounded-xl bg-surface-850 hover:bg-surface-800 border border-surface-700 text-xs font-bold text-white transition">
+            Actualizar ubicación actual
+          </button>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- SECCIÓN 4: REGLAS Y AJUSTES (ACORDEÓN INTELIGENTE)        -->
+      <!-- ========================================================= -->
+      <section id="tab-settings" class="tab-content space-y-3">
+        <div class="flex items-center justify-between mb-1">
+          <div>
+            <h2 class="text-xl font-bold text-white">Vehículo y Reglas</h2>
+            <p class="text-xs text-gray-400">Toca cada bloque para editar tus parámetros</p>
+          </div>
+          <button onclick="saveAllSettings()" class="px-3.5 py-2 rounded-xl bg-brand-green text-surface-950 text-xs font-bold shadow-md shadow-brand-green/20 active:scale-95 transition">
+            Guardar
+          </button>
+        </div>
+
+        <!-- BLOQUE 1: Semáforo de Decisiones (Lo más importante arriba) -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 overflow-hidden">
+          <button onclick="toggleAccordion('acc-semaforo')" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-brand-green/15 text-brand-green flex items-center justify-center font-bold text-sm">🚦</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Mis Semáforos</h3>
+                <p id="summary-semaforo" class="text-xs text-brand-green font-medium">Verde: ≥ $9.0/km · ≥ $135/h</p>
+              </div>
+            </div>
+            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <div id="acc-semaforo" class="px-4 pb-4 pt-1 border-t border-surface-800/80 space-y-3">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-3 rounded-2xl bg-brand-green/10 border border-brand-green/30 space-y-2">
+                <span class="text-xs font-bold text-brand-green">🟢 Viaje Ideal (Verde)</span>
+                <div>
+                  <label class="text-[10px] text-gray-300 block">Mínimo por km</label>
+                  <input type="number" step="0.5" id="inp-green-km" value="9" oninput="updateSummaries()" class="w-full mt-0.5 bg-surface-950 border border-surface-700 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:border-brand-green outline-none">
+                </div>
+                <div>
+                  <label class="text-[10px] text-gray-300 block">Mínimo por hora</label>
+                  <input type="number" id="inp-green-hr" value="135" oninput="updateSummaries()" class="w-full mt-0.5 bg-surface-950 border border-surface-700 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:border-brand-green outline-none">
+                </div>
+              </div>
+
+              <div class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                <span class="text-xs font-bold text-amber-400">🟡 Aceptable (Ámbar)</span>
+                <div>
+                  <label class="text-[10px] text-gray-300 block">Mínimo por km</label>
+                  <input type="number" step="0.5" id="inp-amber-km" value="7.5" oninput="updateSummaries()" class="w-full mt-0.5 bg-surface-950 border border-surface-700 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:border-amber-400 outline-none">
+                </div>
+                <div>
+                  <label class="text-[10px] text-gray-300 block">Mínimo por hora</label>
+                  <input type="number" id="inp-amber-hr" value="130" oninput="updateSummaries()" class="w-full mt-0.5 bg-surface-950 border border-surface-700 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:border-amber-400 outline-none">
+                </div>
+              </div>
+            </div>
+            <p class="text-[11px] text-gray-400">Debajo de estos valores se marcará en <span class="text-brand-red font-semibold">Rojo</span>. inDrive se evalúa por km si no muestra tiempo.</p>
+          </div>
+        </div>
+
+        <!-- BLOQUE 2: Mi Vehículo y Combustible -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 overflow-hidden">
+          <button onclick="toggleAccordion('acc-vehiculo')" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-brand-blue/15 text-brand-blue flex items-center justify-center font-bold text-sm">🚗</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Vehículo y Combustible</h3>
+                <p id="summary-vehiculo" class="text-xs text-gray-400">Auto · 10.0 km/L · $24/L ($2.40/km)</p>
+              </div>
+            </div>
+            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <div id="acc-vehiculo" class="hidden px-4 pb-4 pt-2 border-t border-surface-800/80 space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="inp-vehicle-type" onchange="updateSummaries()" class="bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none">
+                <option value="Auto">Auto</option>
+                <option value="Moto">Moto</option>
+              </select>
+              <select id="inp-currency" onchange="updateSummaries()" class="bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none">
+                <option value="MXN">México · MXN</option>
+                <option value="CLP">Chile · CLP</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="text-[11px] text-gray-400">Rendimiento (km/L)</label>
+                <input type="number" step="0.5" id="inp-kml" value="10.0" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+              <div>
+                <label class="text-[11px] text-gray-400">Precio litro</label>
+                <input type="number" step="0.5" id="inp-fuel-price" value="24" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 3: Gastos y Comisiones de Apps -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 overflow-hidden">
+          <button onclick="toggleAccordion('acc-gastos')" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center font-bold text-sm">🧾</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Mantenimiento y Comisiones</h3>
+                <p id="summary-gastos" class="text-xs text-gray-400">Mant: $0.20/km · Comisiones configuradas</p>
+              </div>
+            </div>
+            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <div id="acc-gastos" class="hidden px-4 pb-4 pt-2 border-t border-surface-800/80 space-y-3">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="text-[11px] text-gray-400">Mantenimiento (/km)</label>
+                <input type="number" step="0.05" id="inp-maint" value="0.20" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+              <div>
+                <label class="text-[11px] text-gray-400">Gastos fijos / día</label>
+                <input type="number" id="inp-fixed-day" value="0" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+            </div>
+
+            <!-- Comisiones compactas por fila -->
+            <div class="space-y-2 pt-1">
+              <p class="text-[11px] font-semibold text-gray-300">Comisión de plataforma (%)</p>
+              <div class="flex items-center justify-between bg-surface-850 p-2.5 rounded-xl border border-surface-800">
+                <span class="text-xs font-bold text-white w-16">Uber</span>
+                <input type="number" id="comm-uber" value="0" class="w-16 bg-surface-950 border border-surface-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-white">
+                <label class="flex items-center gap-1.5 text-[11px] text-gray-400">
+                  <input type="checkbox" checked class="accent-brand-green rounded"> Ya neta
+                </label>
+              </div>
+              <div class="flex items-center justify-between bg-surface-850 p-2.5 rounded-xl border border-surface-800">
+                <span class="text-xs font-bold text-white w-16">inDrive</span>
+                <input type="number" id="comm-indrive" value="10" class="w-16 bg-surface-950 border border-surface-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-white">
+                <label class="flex items-center gap-1.5 text-[11px] text-gray-400">
+                  <input type="checkbox" class="accent-brand-green rounded"> Ya neta
+                </label>
+              </div>
+              <div class="flex items-center justify-between bg-surface-850 p-2.5 rounded-xl border border-surface-800">
+                <span class="text-xs font-bold text-white w-16">DiDi</span>
+                <input type="number" id="comm-didi" value="0" class="w-16 bg-surface-950 border border-surface-700 rounded-lg px-2 py-1 text-xs text-center font-bold text-white">
+                <label class="flex items-center gap-1.5 text-[11px] text-gray-400">
+                  <input type="checkbox" checked class="accent-brand-green rounded"> Ya neta
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BLOQUE 4: Metas Diarias -->
+        <div class="rounded-3xl bg-surface-900 border border-surface-800 overflow-hidden">
+          <button onclick="toggleAccordion('acc-metas')" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center font-bold text-sm">🎯</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Meta Diaria</h3>
+                <p id="summary-metas" class="text-xs text-gray-400">Ganar $800 libres · 10 hrs · 200 km</p>
+              </div>
+            </div>
+            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <div id="acc-metas" class="hidden px-4 pb-4 pt-2 border-t border-surface-800/80 space-y-2.5">
+            <div>
+              <label class="text-[11px] text-gray-400">Meta de ganancia libre al día</label>
+              <input type="number" id="inp-daily-goal" value="800" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-brand-green outline-none">
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="text-[11px] text-gray-400">Horas objetivo</label>
+                <input type="number" id="inp-goal-hrs" value="10" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+              <div>
+                <label class="text-[11px] text-gray-400">Km estimados/día</label>
+                <input type="number" id="inp-goal-km" value="200" oninput="updateSummaries()" class="w-full mt-1 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Barra de Navegación Inferior Simplificada (4 Tabs limpios en vez de 6 apretados) -->
+    <nav class="absolute bottom-0 inset-x-0 bg-surface-950/95 backdrop-blur-lg border-t border-surface-800 px-3 py-2 flex items-center justify-around z-20">
+      <button onclick="switchTab('radar', this)" class="nav-btn active flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-brand-green transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg>
+        <span class="text-[11px] font-bold">Radar</span>
+      </button>
+
+      <button onclick="switchTab('finances', this)" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-gray-400 hover:text-gray-200 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+        <span class="text-[11px] font-medium">Finanzas</span>
+      </button>
+
+      <button onclick="switchTab('market', this)" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-gray-400 hover:text-gray-200 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <span class="text-[11px] font-medium">Mercado</span>
+      </button>
+
+      <button onclick="switchTab('settings', this)" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-gray-400 hover:text-gray-200 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+        <span class="text-[11px] font-medium">Reglas</span>
+      </button>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY FLOTANTE SIMULADO (LO QUE VE EL CONDUCTOR)        -->
+    <!-- ========================================================= -->
+    <div id="simulated-overlay" class="hidden absolute inset-x-3 top-16 z-40 rounded-3xl bg-surface-900/95 backdrop-blur-xl border-2 border-brand-green shadow-2xl p-4 transition-all">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span id="ov-verdict-badge" class="px-2.5 py-0.5 rounded-lg bg-brand-green text-surface-950 text-xs font-extrabold uppercase">CONVIENE · VERDE</span>
+          <span id="ov-app-name" class="text-xs font-bold text-gray-300">UberX</span>
+        </div>
+        <button onclick="closeOverlay()" class="text-gray-400 hover:text-white text-xs font-bold px-2 py-1">✕</button>
+      </div>
+
+      <div class="flex items-baseline justify-between my-2">
+        <div>
+          <p class="text-[11px] text-gray-400">Tarifa oferta</p>
+          <p id="ov-fare" class="text-3xl font-extrabold text-white">$115.00</p>
+        </div>
+        <div class="text-right">
+          <p class="text-[11px] text-gray-400">Utilidad libre est.</p>
+          <p id="ov-net" class="text-xl font-extrabold text-brand-green">+$88.40</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 my-3 text-center">
+        <div class="p-2 rounded-xl bg-surface-850">
+          <p class="text-[10px] text-gray-400">Pago / km</p>
+          <p id="ov-per-km" class="text-sm font-extrabold text-brand-green">$11.27</p>
+        </div>
+        <div class="p-2 rounded-xl bg-surface-850">
+          <p class="text-[10px] text-gray-400">Pago / hora</p>
+          <p id="ov-per-hr" class="text-sm font-extrabold text-brand-green">$246</p>
+        </div>
+        <div class="p-2 rounded-xl bg-surface-850">
+          <p class="text-[10px] text-gray-400">Distancia / Tiempo</p>
+          <p id="ov-dist-time" class="text-xs font-bold text-white mt-0.5">10.2 km · 28m</p>
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <button onclick="acceptSimulatedOffer()" class="flex-1 py-2.5 rounded-xl bg-brand-green text-surface-950 text-xs font-extrabold active:scale-95 transition">
+          Registrar como completado
+        </button>
+        <button onclick="simulateOffer()" class="px-3.5 py-2.5 rounded-xl bg-surface-800 text-gray-200 text-xs font-bold hover:bg-surface-700 transition">
+          Otra oferta
+        </button>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODALES CONTEXTUALES LIMPIOS                              -->
+    <!-- ========================================================= -->
+
+    <!-- Modal: Registrar Viaje -->
+    <div id="modal-add-trip" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+      <div class="w-full bg-surface-900 border border-surface-800 rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">Registrar Viaje</h3>
+          <button onclick="closeModal('modal-add-trip')" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+        <div class="space-y-3">
+          <div class="grid grid-cols-3 gap-2">
+            <select id="trip-app" class="col-span-1 bg-surface-850 border border-surface-700 rounded-xl px-2.5 py-2.5 text-xs font-bold text-white">
+              <option value="Uber">Uber</option>
+              <option value="DiDi">DiDi</option>
+              <option value="inDrive">inDrive</option>
+            </select>
+            <input type="number" id="trip-fare" placeholder="Monto ($)" class="col-span-2 bg-surface-850 border border-surface-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white outline-none">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="number" step="0.1" id="trip-km" placeholder="Kilómetros (ej. 8.5)" class="bg-surface-850 border border-surface-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white outline-none">
+            <input type="number" id="trip-min" placeholder="Minutos (ej. 20)" class="bg-surface-850 border border-surface-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white outline-none">
+          </div>
+        </div>
+        <button onclick="submitManualTrip()" class="w-full py-3 rounded-xl bg-brand-green text-surface-950 text-sm font-extrabold">Guardar viaje</button>
+      </div>
+    </div>
+
+    <!-- Modal: Registrar Gasto -->
+    <div id="modal-add-expense" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+      <div class="w-full bg-surface-900 border border-surface-800 rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">Registrar Gasto Real</h3>
+          <button onclick="closeModal('modal-add-expense')" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+        <div class="space-y-3">
+          <select id="exp-type" class="w-full bg-surface-850 border border-surface-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white">
+            <option value="Gasolina">⛽ Gasolina / Carga</option>
+            <option value="Lavado">🧼 Lavado / Limpieza</option>
+            <option value="Mantenimiento">🔧 Mantenimiento / Aceite</option>
+            <option value="Otro">🧾 Otro gasto operativo</option>
+          </select>
+          <input type="number" id="exp-amount" placeholder="Monto pagado ($)" class="w-full bg-surface-850 border border-surface-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white outline-none">
+        </div>
+        <button onclick="submitManualExpense()" class="w-full py-3 rounded-xl bg-amber-400 text-surface-950 text-sm font-extrabold">Guardar gasto</button>
+      </div>
+    </div>
+
+    <!-- Modal: Permisos y Privacidad OCR -->
+    <div id="modal-permissions" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+      <div class="w-full bg-surface-900 border border-surface-800 rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">Permisos de Lectura</h3>
+          <button onclick="closeModal('modal-permissions')" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+        <p class="text-xs text-gray-400 leading-relaxed">El análisis OCR ocurre 100% en tu teléfono. Nunca guardamos ni enviamos capturas de pantalla a servidores.</p>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between p-3 rounded-2xl bg-surface-850">
+            <div>
+              <p class="text-xs font-bold text-white">Superposición (Overlay)</p>
+              <p class="text-[11px] text-gray-400">Muestra el semáforo sobre Uber/DiDi</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-brand-green/15 text-brand-green text-xs font-bold">Activo</span>
+          </div>
+          <div class="flex items-center justify-between p-3 rounded-2xl bg-surface-850">
+            <div>
+              <p class="text-xs font-bold text-white">Accesibilidad / OCR</p>
+              <p class="text-[11px] text-gray-400">Lee tarifa, distancia y tiempo</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-brand-green/15 text-brand-green text-xs font-bold">Activo</span>
+          </div>
+          <div class="flex items-center justify-between p-3 rounded-2xl bg-surface-850">
+            <div>
+              <p class="text-xs font-bold text-white">Notificaciones</p>
+              <p class="text-[11px] text-gray-400">Mantiene el radar vivo en segundo plano</p>
+            </div>
+            <button onclick="grantNotif()" id="modal-notif-btn" class="px-3 py-1 rounded-lg bg-amber-500 text-surface-950 text-xs font-bold">Activar</button>
+          </div>
+        </div>
+        <button onclick="closeModal('modal-permissions')" class="w-full py-2.5 rounded-xl bg-surface-800 text-white text-xs font-bold">Listo</button>
+      </div>
+    </div>
+
+    <!-- Modal: Premium & Acceso Dev (Antes ocupaba toda una pestaña) -->
+    <div id="modal-premium" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+      <div class="w-full bg-surface-900 border border-surface-800 rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-amber-400">★</span>
+            <h3 class="text-base font-bold text-white">Conviene Premium</h3>
+          </div>
+          <button onclick="closeModal('modal-premium')" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-surface-850 border border-surface-800 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-bold text-white">Modo Desarrollo (24h)</p>
+            <p class="text-[11px] text-gray-400">Prueba radar y paneles sin Google Play</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" id="dev-mode-toggle" checked onchange="toggleDevMode()" class="sr-only peer">
+            <div class="w-11 h-6 bg-surface-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-green"></div>
+          </label>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-surface-850 border border-surface-800 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-bold text-white">Contribuir tarifas anónimas</p>
+            <p class="text-[11px] text-gray-400">Ayuda a mejorar referencias de tu ciudad</p>
+          </div>
+          <input type="checkbox" checked class="w-4 h-4 accent-brand-green rounded">
+        </div>
+
+        <p class="text-[11px] text-gray-500 text-center">Servidor local dev: 192.168.1.4:8080 · Cuenta Clerk activa</p>
+      </div>
+    </div>
+
+    <!-- Modal: Migración de Datos Locales (Captura 2) -->
+    <div id="modal-migration" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+      <div class="w-full bg-surface-900 border border-surface-800 rounded-3xl p-5 space-y-4">
+        <h3 class="text-base font-bold text-white">Datos encontrados en este teléfono</h3>
+        <p class="text-xs text-gray-400 leading-relaxed">Detectamos viajes y ajustes guardados localmente sin cuenta asignada. ¿Deseas vincularlos a tu perfil actual? Todo permanece privado en tu dispositivo.</p>
+        <div class="space-y-2">
+          <button onclick="linkLocalData()" class="w-full py-3 rounded-xl bg-brand-green text-surface-950 text-xs font-extrabold">Vincular datos anteriores</button>
+          <button onclick="closeModal('modal-migration')" class="w-full py-2.5 rounded-xl bg-surface-850 text-gray-300 text-xs font-semibold">Empezar limpio</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notificación Flotante -->
+    <div id="toast" class="hidden absolute bottom-20 inset-x-6 z-50 bg-surface-800 border border-surface-700 text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl text-center transition-all">
+      Acción completada
+    </div>
+
+  </div>
+
+  <script>
+    // Estado Global de la App
+    const state = {
+      radarActive: false,
+      shiftActive: false,
+      shiftMinutes: 0,
+      evaluatedToday: 121,
+      trips: [],
+      expenses: [],
+      bonuses: [
+        { id: 1, title: 'Bono puntualidad Uber', amount: 45, time: '18:20' }
+      ],
+      historyTab: 'viajes',
+      marketApp: 'Uber',
+      marketCity: 'Tampico',
+      lastSimulatedOffer: null
+    };
+
+    const marketData = {
+      Uber: { Tampico: { km: 9.40, hr: 148 }, Nacional: { km: 9.80, hr: 155 }, CDMX: { km: 11.20, hr: 175 } },
+      inDrive: { Tampico: { km: 8.60, hr: 135 }, Nacional: { km: 8.90, hr: 140 }, CDMX: { km: 10.10, hr: 160 } },
+      DiDi: { Tampico: { km: 9.10, hr: 142 }, Nacional: { km: 9.50, hr: 150 }, CDMX: { km: 10.80, hr: 168 } }
+    };
+
+    const sampleOffers = [
+      { app: 'UberX', fare: 118, km: 10.2, min: 26 },
+      { app: 'DiDi Express', fare: 52, km: 8.4, min: 24 },
+      { app: 'inDrive', fare: 85, km: 9.8, min: 22 },
+      { app: 'Uber Comfort', fare: 165, km: 13.0, min: 30 }
+    ];
+
+    // Navegación entre Tabs
+    function switchTab(tabId, btn) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + tabId).classList.add('active');
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.classList.remove('text-brand-green', 'active');
+        b.classList.add('text-gray-400');
+      });
+      btn.classList.remove('text-gray-400');
+      btn.classList.add('text-brand-green', 'active');
+
+      if (tabId === 'finances') renderFinances();
+    }
+
+    // Control de Radar
+    function toggleRadar() {
+      state.radarActive = !state.radarActive;
+      const card = document.getElementById('radar-card');
+      const dot = document.getElementById('radar-dot');
+      const badge = document.getElementById('radar-badge');
+      const title = document.getElementById('radar-title');
+      const desc = document.getElementById('radar-desc');
+      const btn = document.getElementById('radar-toggle-btn');
+      const ring = document.getElementById('radar-pulse-ring');
+      const play = document.getElementById('icon-play');
+      const stop = document.getElementById('icon-stop');
+
+      if (state.radarActive) {
+        card.classList.replace('border-surface-800', 'border-brand-green/50');
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-brand-green animate-ping';
+        badge.textContent = 'Radar escuchando';
+        badge.className = 'text-xs font-bold uppercase tracking-wider text-brand-green';
+        title.textContent = 'Analizando ofertas...';
+        desc.textContent = 'Abre Uber, DiDi o inDrive para evaluar viajes.';
+        btn.classList.replace('bg-brand-green', 'bg-brand-red');
+        btn.classList.replace('text-surface-950', 'text-white');
+        ring.classList.remove('hidden');
+        play.classList.add('hidden');
+        stop.classList.remove('hidden');
+        showToast('Radar activo en segundo plano');
+      } else {
+        card.classList.replace('border-brand-green/50', 'border-surface-800');
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-gray-500';
+        badge.textContent = 'Radar en pausa';
+        badge.className = 'text-xs font-semibold uppercase tracking-wider text-gray-400';
+        title.textContent = 'Listo para detectar';
+        desc.textContent = 'Toca el botón para analizar ofertas en pantalla.';
+        btn.classList.replace('bg-brand-red', 'bg-brand-green');
+        btn.classList.replace('text-white', 'text-surface-950');
+        ring.classList.add('hidden');
+        play.classList.remove('hidden');
+        stop.classList.add('hidden');
+        showToast('Radar detenido');
+      }
+    }
+
+    // Simular Tarjeta Flotante (Overlay)
+    function simulateOffer() {
+      const offer = sampleOffers[Math.floor(Math.random() * sampleOffers.length)];
+      state.evaluatedToday++;
+      document.getElementById('home-evaluated-count').textContent = state.evaluatedToday;
+
+      const kml = parseFloat(document.getElementById('inp-kml').value) || 10;
+      const fuelPrice = parseFloat(document.getElementById('inp-fuel-price').value) || 24;
+      const maint = parseFloat(document.getElementById('inp-maint').value) || 0.2;
+      const costPerKm = (fuelPrice / kml) + maint;
+
+      const estCost = offer.km * costPerKm;
+      const netProfit = offer.fare - estCost;
+      const perKm = offer.fare / offer.km;
+      const perHr = (offer.fare / offer.min) * 60;
+
+      const greenKm = parseFloat(document.getElementById('inp-green-km').value) || 9;
+      const greenHr = parseFloat(document.getElementById('inp-green-hr').value) || 135;
+      const amberKm = parseFloat(document.getElementById('inp-amber-km').value) || 7.5;
+      const amberHr = parseFloat(document.getElementById('inp-amber-hr').value) || 130;
+
+      const ov = document.getElementById('simulated-overlay');
+      const badge = document.getElementById('ov-verdict-badge');
+      const perKmEl = document.getElementById('ov-per-km');
+      const perHrEl = document.getElementById('ov-per-hr');
+
+      ov.classList.remove('hidden', 'border-brand-green', 'border-amber-400', 'border-brand-red');
+
+      if (perKm >= greenKm && perHr >= greenHr) {
+        ov.classList.add('border-brand-green');
+        badge.className = 'px-2.5 py-0.5 rounded-lg bg-brand-green text-surface-950 text-xs font-extrabold uppercase';
+        badge.textContent = 'CONVIENE · VERDE';
+        perKmEl.className = 'text-sm font-extrabold text-brand-green';
+        perHrEl.className = 'text-sm font-extrabold text-brand-green';
+      } else if (perKm >= amberKm && perHr >= amberHr) {
+        ov.classList.add('border-amber-400');
+        badge.className = 'px-2.5 py-0.5 rounded-lg bg-amber-400 text-surface-950 text-xs font-extrabold uppercase';
+        badge.textContent = 'REGULAR · ÁMBAR';
+        perKmEl.className = 'text-sm font-extrabold text-amber-400';
+        perHrEl.className = 'text-sm font-extrabold text-amber-400';
+      } else {
+        ov.classList.add('border-brand-red');
+        badge.className = 'px-2.5 py-0.5 rounded-lg bg-brand-red text-white text-xs font-extrabold uppercase';
+        badge.textContent = 'NO CONVIENE · ROJO';
+        perKmEl.className = 'text-sm font-extrabold text-brand-red';
+        perHrEl.className = 'text-sm font-extrabold text-brand-red';
+      }
+
+      document.getElementById('ov-app-name').textContent = offer.app;
+      document.getElementById('ov-fare').textContent = `$${offer.fare.toFixed(2)}`;
+      document.getElementById('ov-net').textContent = `+$${netProfit.toFixed(2)}`;
+      document.getElementById('ov-per-km').textContent = `$${perKm.toFixed(2)}`;
+      document.getElementById('ov-per-hr').textContent = `$${Math.round(perHr)}`;
+      document.getElementById('ov-dist-time').textContent = `${offer.km} km · ${offer.min}m`;
+
+      state.lastSimulatedOffer = { ...offer, estCost, netProfit };
+    }
+
+    function closeOverlay() {
+      document.getElementById('simulated-overlay').classList.add('hidden');
+    }
+
+    function acceptSimulatedOffer() {
+      if (!state.lastSimulatedOffer) return;
+      const o = state.lastSimulatedOffer;
+      state.trips.unshift({
+        id: Date.now(),
+        app: o.app,
+        fare: o.fare,
+        km: o.km,
+        min: o.min,
+        estCost: o.estCost,
+        netProfit: o.netProfit,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+      state.shiftMinutes += o.min;
+      closeOverlay();
+      updateDashboard();
+      showToast(`Viaje de $${o.fare} registrado`);
+    }
+
+    // Jornada / Turno
+    function toggleShift() {
+      state.shiftActive = !state.shiftActive;
+      const btn = document.getElementById('shift-btn');
+      const txt = document.getElementById('shift-status-text');
+      const box = document.getElementById('shift-icon-box');
+
+      if (state.shiftActive) {
+        txt.textContent = 'Jornada en curso';
+        btn.textContent = 'Finalizar turno';
+        btn.className = 'px-4 py-2 rounded-xl bg-brand-red/20 text-brand-red border border-brand-red/40 text-xs font-bold transition';
+        box.className = 'w-10 h-10 rounded-2xl bg-brand-green/15 border border-brand-green/30 flex items-center justify-center text-brand-green';
+        showToast('Turno iniciado');
+      } else {
+        txt.textContent = 'Jornada finalizada';
+        btn.textContent = 'Iniciar turno';
+        btn.className = 'px-4 py-2 rounded-xl bg-white text-surface-950 text-xs font-bold hover:bg-gray-200 transition';
+        box.className = 'w-10 h-10 rounded-2xl bg-surface-850 border border-surface-800 flex items-center justify-center text-gray-400';
+        showToast('Turno cerrado');
+      }
+    }
+
+    // Registro Manual de Viaje y Gasto
+    function submitManualTrip() {
+      const app = document.getElementById('trip-app').value;
+      const fare = parseFloat(document.getElementById('trip-fare').value);
+      const km = parseFloat(document.getElementById('trip-km').value);
+      const min = parseInt(document.getElementById('trip-min').value) || 15;
+
+      if (!fare || !km) {
+        showToast('Ingresa monto y kilómetros');
+        return;
+      }
+
+      const kml = parseFloat(document.getElementById('inp-kml').value) || 10;
+      const fuelPrice = parseFloat(document.getElementById('inp-fuel-price').value) || 24;
+      const maint = parseFloat(document.getElementById('inp-maint').value) || 0.2;
+      const estCost = km * ((fuelPrice / kml) + maint);
+
+      state.trips.unshift({
+        id: Date.now(),
+        app,
+        fare,
+        km,
+        min,
+        estCost,
+        netProfit: fare - estCost,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+      state.shiftMinutes += min;
+
+      document.getElementById('trip-fare').value = '';
+      document.getElementById('trip-km').value = '';
+      document.getElementById('trip-min').value = '';
+      closeModal('modal-add-trip');
+      updateDashboard();
+      showToast('Viaje agregado');
+    }
+
+    function submitManualExpense() {
+      const type = document.getElementById('exp-type').value;
+      const amount = parseFloat(document.getElementById('exp-amount').value);
+      if (!amount) {
+        showToast('Ingresa el monto del gasto');
+        return;
+      }
+      state.expenses.unshift({
+        id: Date.now(),
+        type,
+        amount,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+      document.getElementById('exp-amount').value = '';
+      closeModal('modal-add-expense');
+      updateDashboard();
+      showToast('Gasto registrado');
+    }
+
+    // Actualizar Métricas de Inicio y Finanzas
+    function updateDashboard() {
+      const goal = parseFloat(document.getElementById('inp-daily-goal').value) || 800;
+      const gross = state.trips.reduce((acc, t) => acc + t.fare, 0);
+      const estCost = state.trips.reduce((acc, t) => acc + t.estCost, 0);
+      const netProfit = gross - estCost;
+      const totalKm = state.trips.reduce((acc, t) => acc + t.km, 0);
+      const realExp = state.expenses.reduce((acc, e) => acc + e.amount, 0);
+
+      const pct = Math.min(100, Math.max(0, Math.round((netProfit / goal) * 100)));
+
+      document.getElementById('home-net-profit').textContent = `$${netProfit.toFixed(2)}`;
+      document.getElementById('home-goal-label').textContent = `$${goal}`;
+      document.getElementById('home-goal-pct').textContent = `${pct}%`;
+      document.getElementById('home-goal-bar').style.width = `${pct}%`;
+      document.getElementById('home-avg-km').textContent = totalKm > 0 ? `$${(gross / totalKm).toFixed(1)}/km` : '— /km';
+      document.getElementById('home-completed-count').textContent = state.trips.length;
+      document.getElementById('home-fuel-cost').textContent = `$${estCost.toFixed(2)}`;
+      document.getElementById('shift-time').textContent = `${state.shiftMinutes} min`;
+
+      // Actualizar Finanzas
+      document.getElementById('fin-est-profit').textContent = `$${netProfit.toFixed(2)}`;
+      document.getElementById('fin-gross').textContent = `$${gross.toFixed(0)}`;
+      document.getElementById('fin-gross-2').textContent = `$${gross.toFixed(0)}`;
+      document.getElementById('fin-est-cost').textContent = `-$${estCost.toFixed(0)}`;
+      document.getElementById('fin-real-expenses').textContent = `-$${realExp.toFixed(0)}`;
+      document.getElementById('fin-cash-result').textContent = `$${(gross - realExp).toFixed(2)}`;
+      document.getElementById('fin-trips-count').textContent = state.trips.length;
+      document.getElementById('fin-km-total').textContent = totalKm.toFixed(1);
+
+      const totalHrs = state.shiftMinutes / 60;
+      const rateKm = totalKm > 0 ? `$${(gross / totalKm).toFixed(1)}/km` : '—/km';
+      const rateHr = totalHrs > 0 ? `$${Math.round(gross / totalHrs)}/h` : '—/h';
+      document.getElementById('fin-rate-summary').textContent = `${rateKm} · ${rateHr}`;
+
+      renderFinances();
+    }
+
+    function renderFinances() {
+      // Gráfica visual simple de 7 días
+      const days = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Hoy'];
+      const todayVal = Math.max(10, Math.min(100, (state.trips.length * 22)));
+      const heights = [45, 70, 55, 85, 90, 60, todayVal];
+      const chart = document.getElementById('finance-chart');
+      chart.innerHTML = days.map((d, i) => `
+        <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+          <div class="w-full max-w-[22px] bg-surface-850 rounded-t-lg overflow-hidden flex flex-col justify-end" style="height: 82%">
+            <div class="w-full bg-brand-green rounded-t-md transition-all" style="height: ${heights[i]}%"></div>
+            <div class="w-full bg-amber-400" style="height: ${Math.round(heights[i] * 0.25)}%"></div>
+          </div>
+          <span class="text-[10px] ${i === 6 ? 'text-white font-bold' : 'text-gray-500'}">${d}</span>
+        </div>
+      `).join('');
+
+      // Lista de historial
+      const list = document.getElementById('finance-list');
+      if (state.historyTab === 'viajes') {
+        if (state.trips.length === 0) {
+          list.innerHTML = `<div class="p-6 rounded-2xl bg-surface-900 border border-surface-800 text-center text-xs text-gray-400">Sin viajes registrados aún. Usa "+ Registrar viaje" o simula una oferta.</div>`;
+        } else {
+          list.innerHTML = state.trips.map(t => `
+            <div class="p-3.5 rounded-2xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold text-white">${t.app}</span>
+                  <span class="text-[11px] text-gray-400">${t.time}</span>
+                </div>
+                <p class="text-[11px] text-gray-400 mt-0.5">${t.km} km · ${t.min} min ($${(t.fare / t.km).toFixed(1)}/km)</p>
+              </div>
+              <div class="text-right">
+                <p class="text-sm font-extrabold text-brand-green">+$${t.netProfit.toFixed(2)}</p>
+                <p class="text-[10px] text-gray-500">Cobro: $${t.fare.toFixed(2)}</p>
+              </div>
+            </div>
+          `).join('');
+        }
+      } else if (state.historyTab === 'gastos') {
+        if (state.expenses.length === 0) {
+          list.innerHTML = `<div class="p-6 rounded-2xl bg-surface-900 border border-surface-800 text-center text-xs text-gray-400">Sin gastos reales registrados.</div>`;
+        } else {
+          list.innerHTML = state.expenses.map(e => `
+            <div class="p-3.5 rounded-2xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+              <div>
+                <p class="text-xs font-bold text-white">${e.type}</p>
+                <p class="text-[11px] text-gray-400">${e.time}</p>
+              </div>
+              <p class="text-sm font-extrabold text-amber-400">-$${e.amount.toFixed(2)}</p>
+            </div>
+          `).join('');
+        }
+      } else {
+        list.innerHTML = state.bonuses.map(b => `
+          <div class="p-3.5 rounded-2xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-bold text-white">${b.title}</p>
+              <p class="text-[11px] text-gray-400">${b.time}</p>
+            </div>
+            <p class="text-sm font-extrabold text-brand-blue">+$${b.amount.toFixed(2)}</p>
+          </div>
+        `).join('');
+      }
+    }
+
+    function setHistoryTab(tab, btn) {
+      state.historyTab = tab;
+      document.querySelectorAll('.hist-tab-btn').forEach(b => {
+        b.className = 'hist-tab-btn px-3.5 py-1.5 rounded-xl bg-surface-900 text-gray-400 border border-surface-800 text-xs font-semibold';
+      });
+      btn.className = 'hist-tab-btn px-3.5 py-1.5 rounded-xl bg-brand-green/15 text-brand-green border border-brand-green/30 text-xs font-bold';
+      renderFinances();
+    }
+
+    function setFinancePeriod(period, btn) {
+      document.querySelectorAll('.fin-period-btn').forEach(b => {
+        b.className = 'fin-period-btn px-2.5 py-1 rounded-lg text-gray-400 hover:text-white';
+      });
+      btn.className = 'fin-period-btn px-2.5 py-1 rounded-lg bg-surface-800 text-white';
+      showToast(`Mostrando período: ${period}`);
+    }
+
+    // Mercado & Auto
+    function selectMarketFilter(type, val, btn) {
+      if (type === 'app') {
+        state.marketApp = val;
+        document.querySelectorAll('.mkt-app-btn').forEach(b => {
+          b.className = 'mkt-app-btn py-1.5 rounded-xl bg-surface-850 border border-surface-800 text-gray-400 text-xs font-semibold';
+        });
+        btn.className = 'mkt-app-btn py-1.5 rounded-xl bg-brand-green/20 border border-brand-green/40 text-brand-green text-xs font-bold';
+      } else {
+        state.marketCity = val;
+        document.querySelectorAll('.mkt-city-btn').forEach(b => {
+          b.className = 'mkt-city-btn px-3 py-1 rounded-lg bg-surface-850 text-gray-400 text-xs font-medium shrink-0';
+        });
+        btn.className = 'mkt-city-btn px-3 py-1 rounded-lg bg-surface-800 text-white text-xs font-semibold shrink-0';
+      }
+      const ref = marketData[state.marketApp][state.marketCity];
+      document.getElementById('mkt-km-val').innerHTML = `$${ref.km.toFixed(2)} <span class="text-xs font-normal text-gray-400">/km</span>`;
+      document.getElementById('mkt-hr-val').innerHTML = `$${ref.hr} <span class="text-xs font-normal text-gray-400">/h</span>`;
+    }
+
+    function applyMarketToRules() {
+      const ref = marketData[state.marketApp][state.marketCity];
+      document.getElementById('inp-green-km').value = ref.km.toFixed(1);
+      document.getElementById('inp-green-hr').value = ref.hr;
+      document.getElementById('inp-amber-km').value = (ref.km * 0.85).toFixed(1);
+      document.getElementById('inp-amber-hr').value = Math.round(ref.hr * 0.88);
+      updateSummaries();
+      showToast(`Semáforo ajustado a ${state.marketApp} (${state.marketCity})`);
+    }
+
+    function saveParking() {
+      const lat = (22.306 + (Math.random() * 0.01)).toFixed(5);
+      const lng = (-97.868 - (Math.random() * 0.01)).toFixed(5);
+      const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('parking-coords').textContent = `${lat}, ${lng}`;
+      document.getElementById('parking-time').textContent = `Guardado: Hoy ${now}`;
+      showToast('Ubicación de auto guardada localmente');
+    }
+
+    function clearParking() {
+      document.getElementById('parking-coords').textContent = 'Sin ubicación guardada';
+      document.getElementById('parking-time').textContent = 'Toca actualizar para guardar';
+      showToast('Ubicación borrada');
+    }
+
+    function openMaps() {
+      showToast('Abriendo coordenadas en Google Maps...');
+    }
+
+    // Acordeón y Ajustes
+    function toggleAccordion(id) {
+      const el = document.getElementById(id);
+      el.classList.toggle('hidden');
+    }
+
+    function updateSummaries() {
+      const gKm = document.getElementById('inp-green-km').value;
+      const gHr = document.getElementById('inp-green-hr').value;
+      document.getElementById('summary-semaforo').textContent = `Verde: ≥ $${gKm}/km · ≥ $${gHr}/h`;
+
+      const vType = document.getElementById('inp-vehicle-type').value;
+      const curr = document.getElementById('inp-currency').value;
+      const kml = parseFloat(document.getElementById('inp-kml').value) || 10;
+      const price = parseFloat(document.getElementById('inp-fuel-price').value) || 24;
+      document.getElementById('header-country-badge').textContent = curr;
+      document.getElementById('summary-vehiculo').textContent = `${vType} · ${kml} km/L · $${price}/L ($${(price / kml).toFixed(2)}/km)`;
+
+      const maint = document.getElementById('inp-maint').value;
+      document.getElementById('summary-gastos').textContent = `Mant: $${maint}/km · Comisiones activas`;
+
+      const goal = document.getElementById('inp-daily-goal').value;
+      const hrs = document.getElementById('inp-goal-hrs').value;
+      const km = document.getElementById('inp-goal-km').value;
+      document.getElementById('summary-metas').textContent = `Ganar $${goal} libres · ${hrs} hrs · ${km} km`;
+    }
+
+    function saveAllSettings() {
+      updateSummaries();
+      updateDashboard();
+      showToast('Configuración guardada');
+    }
+
+    // Permisos, Modales y Helpers
+    function grantNotif() {
+      const chip = document.getElementById('chip-notif');
+      chip.className = 'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-brand-green/10 text-brand-green border border-brand-green/25';
+      chip.innerHTML = '<span>✓</span> Avisos';
+      const btn = document.getElementById('modal-notif-btn');
+      btn.className = 'px-2.5 py-1 rounded-lg bg-brand-green/15 text-brand-green text-xs font-bold';
+      btn.textContent = 'Activo';
+      showToast('Notificaciones activadas');
+    }
+
+    function toggleDevMode() {
+      const active = document.getElementById('dev-mode-toggle').checked;
+      document.getElementById('premium-pill-text').textContent = active ? 'Pro Dev' : 'Free';
+      showToast(active ? 'Acceso Dev activado (24h)' : 'Modo gratuito activo');
+    }
+
+    function linkLocalData() {
+      state.trips.push({
+        id: 99,
+        app: 'Uber',
+        fare: 140,
+        km: 12.5,
+        min: 28,
+        estCost: 32.5,
+        netProfit: 107.5,
+        time: 'Ayer'
+      });
+      closeModal('modal-migration');
+      updateDashboard();
+      showToast('Datos locales vinculados con éxito');
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('hidden'), 2400);
+    }
+
+    // Inicializar
+    window.onload = function () {
+      updateSummaries();
+      updateDashboard();
+    };
+  </script>
+</body>
+</html>
