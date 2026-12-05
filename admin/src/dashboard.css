@@ -1093,3 +1093,98 @@ a:focus-visible,
     white-space: nowrap;
   }
 }
+
+.raw-offers-table {
+  max-height: 70vh;
+  min-height: 100px;
+}
+.offer-table-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 24px 18px;
+  align-items: flex-start;
+}
+.offer-filter-details {
+  min-width: 190px;
+}
+.offer-filter-details summary {
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  text-align: right;
+}
+.offer-optional-filters {
+  display: flex;
+  gap: 12px;
+  padding-top: 16px;
+  flex-wrap: wrap;
+}
+.offer-optional-filters > .MuiFormControl-root {
+  min-width: 160px;
+  flex: 1;
+}
+.offer-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 24px;
+  border-top: 1px solid var(--line);
+}
+.offer-pagination > div {
+  display: flex;
+  gap: 10px;
+}
+.advanced-market {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.advanced-market > summary {
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 8px 0;
+}
+.advanced-market[open] > summary {
+  color: var(--cream);
+  margin-bottom: 20px;
+}
+.offers-dashboard .page-heading h1 {
+  font-size: clamp(44px, 5vw, 76px);
+  letter-spacing: -0.05em;
+}
+.raw-offers-table .MuiTableCell-root {
+  white-space: nowrap;
+}
+.raw-offers-table .table-secondary {
+  white-space: normal;
+}
+@media (max-width: 600px) {
+  .offer-table-toolbar {
+    flex-direction: column;
+    padding: 0 16px 18px;
+  }
+  .offer-filter-details {
+    width: 100%;
+  }
+  .offer-filter-details summary {
+    text-align: left;
+  }
+  .offer-optional-filters {
+    flex-direction: column;
+  }
+  .offer-pagination {
+    padding: 16px;
+    flex-wrap: wrap;
+  }
+  .offers-dashboard .panel-heading {
+    flex-wrap: wrap;
+  }
+  .offers-dashboard .panel-heading .MuiFormControl-root {
+    width: 100%;
+  }
+  .raw-offers-table {
+    max-height: 65vh;
+  }
+}

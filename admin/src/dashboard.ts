@@ -20,7 +20,7 @@ export const roleNames: Record<string, string> = {
 export const marketPages: Page[] = [
   {
     id: "market",
-    label: "Mercado",
+    label: "Dashboard",
     group: "Inteligencia",
     icon: "chart",
     tone: "orange",
@@ -62,7 +62,7 @@ export const marketPages: Page[] = [
   },
 ];
 export function pagesFor(actor: Actor): Page[] {
-  return [
+  const pages: Page[] = [
     {
       id: "overview",
       label: "Resumen",
@@ -119,6 +119,16 @@ export function pagesFor(actor: Actor): Page[] {
         ]
       : []),
   ];
+  if (actor.role === "SUPERADMIN")
+    return [
+      marketPages[0],
+      ...pages
+        .filter((p) => p.id !== "market" && p.id !== "receipts")
+        .map((p) =>
+          p.id === "overview" ? { ...p, label: "Resumen comercial" } : p,
+        ),
+    ];
+  return pages;
 }
 export const money = (value: string, currency: string) =>
   new Intl.NumberFormat("es-MX", {

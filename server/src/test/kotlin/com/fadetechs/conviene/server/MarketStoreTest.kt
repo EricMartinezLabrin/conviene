@@ -11,6 +11,7 @@ import org.junit.AfterClass
 import io.ktor.server.testing.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import kotlinx.serialization.encodeToString
 
 class MarketStoreTest {
     companion object {
@@ -105,12 +106,42 @@ class MarketStoreTest {
         assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/market/receipts").status)
         assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/receipts"){bearerAuth("synthetic-driver")}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/receipts"){bearerAuth("synthetic-admin")}.status)
+        assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/market/offers").status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/offers"){bearerAuth("synthetic-driver")}.status)
+        assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/offers?limit=5000"){bearerAuth("synthetic-admin")}.status)
+        assertEquals(HttpStatusCode.BadRequest,client.get("/v1/admin/market/offers?limit=5001"){bearerAuth("synthetic-admin")}.status)
+        assertEquals(HttpStatusCode.BadRequest,client.get("/v1/admin/market/offers?cursor=invalid"){bearerAuth("synthetic-admin")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.put("/v1/admin/market/policy"){bearerAuth("synthetic-viewer");setBody("{}");contentType(ContentType.Application.Json)}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/admin/market/audit?limit=5"){bearerAuth("synthetic-admin")}.status)
         val forbidden=client.post("/v1/analytics/query"){bearerAuth("synthetic-driver");contentType(ContentType.Application.Json);setBody("{\"sql\":\"select * from market.events\"}")}
         assertEquals(HttpStatusCode.BadRequest,forbidden.status)
         assertEquals(HttpStatusCode.PayloadTooLarge,client.post("/v1/market/offers/batch"){bearerAuth("synthetic-driver");setBody("x".repeat(262145))}.status)
         repeat(31) {index->val response=client.get("/v1/market/me"){bearerAuth("synthetic-driver")};if(index==30)assertEquals(HttpStatusCode.TooManyRequests,response.status)}
+    }
+    @Test fun rawInventoryIncludesUnclassifiedOffersAndPagesWithoutLosingTimestampTies() {
+        val now=System.currentTimeMillis()
+        val sharedId=UUID.randomUUID().toString()
+        repeat(3) { account ->
+            val who="raw-inventory-$account"
+            val consent=store.consent(who,ContributionConsent(true,"cl-concepcion"))
+            val one=MarketOffer(sharedId,1,now,"cl-concepcion",Country.CL,Platform.INDRIVE,ServiceType.UNKNOWN,FareBasis.UNKNOWN,decimal("1000"),1.0,9.0,null,null)
+            val two=one.copy(eventId=UUID.randomUUID().toString())
+            store.ingest(who,OfferBatch(consent.version!!,listOf(one,two)),now)
+        }
+        val collected=mutableListOf<OfferRecord>()
+        var cursor:String?=null
+        do {
+            val page=store.offerRecords(2,cursor,Country.CL,Platform.INDRIVE)
+            assertEquals(6,page.total);assertEquals(6,page.unclassified);assertEquals(1,page.platforms)
+            assertEquals(2,page.items.size)
+            collected+=page.items;cursor=page.nextCursor
+        } while(cursor!=null)
+        assertEquals(6,collected.size);assertEquals(6,collected.map {it.key}.distinct().size)
+        assertTrue(collected.all {it.offer.fareBasis==FareBasis.UNKNOWN&&it.offeredPerKm!!.toBigDecimal().compareTo(decimal("100"))==0&&it.offeredPerHour==null})
+        val payload=marketJson.encodeToString(store.offerRecords(5000,country=Country.CL,platform=Platform.INDRIVE))
+        assertFalse(payload.contains("contributor"));assertFalse(payload.contains("raw-inventory-"))
+        assertFailsWith<IllegalArgumentException>{store.offerRecords(5001)}
+        assertFailsWith<IllegalArgumentException>{store.offerRecords(cursor="invalid")}
     }
     @Test fun concurrentIdempotentBatchesAndConfirmedStates() {
         val now=System.currentTimeMillis()

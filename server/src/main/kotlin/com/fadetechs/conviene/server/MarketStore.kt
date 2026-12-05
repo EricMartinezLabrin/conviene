@@ -25,6 +25,9 @@ data class AggregateKey(val region: String, val country: Country, val platform: 
 @Serializable data class ReceiptGroup(val country:String,val platform:String,val regionId:String,
     val serviceType:String,val fareBasis:String,val offers:Long,val latestAt:Long)
 @Serializable data class ReceiptSummary(val from:Long,val until:Long,val groups:List<ReceiptGroup>,val truncated:Boolean)
+@Serializable data class OfferRecord(val key:String,val offer:MarketOffer,val offeredPerKm:String?,val offeredPerHour:String?)
+@Serializable data class OfferRecordsPage(val total:Long,val unclassified:Long,val platforms:Int,val latestAt:Long?,val items:List<OfferRecord>,val nextCursor:String?)
+@Serializable private data class OfferRecordsCursor(val observedAt:Long,val key:String)
 
 /** Statistics use their own bounded pool. All transaction ownership remains here, never in HTTP/UI code. */
 class MarketStore(url: String, user: String, password: String, private val ids: ContributorIds) : AutoCloseable {
@@ -364,6 +367,52 @@ class MarketStore(url: String, user: String, password: String, private val ids: 
                 val groups=buildList { while(r.next()) add(ReceiptGroup(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getLong(6),r.getTimestamp(7).time)) }
                 ReceiptSummary(from,until,groups.take(500),groups.size>500)
             }
+        }
+    }
+    /** Inventory for global administration. Unknown categories are retained, without inferring driver income. */
+    fun offerRecords(limit:Int=50,cursor:String?=null,country:Country?=null,platform:Platform?=null):OfferRecordsPage {
+        require(limit in 1..5000) { "El límite debe estar entre 1 y 5000" }
+        val position=cursor?.let {
+            require(it.length in 1..512)
+            marketJson.decodeFromString<OfferRecordsCursor>(java.util.Base64.getUrlDecoder().decode(it).toString(Charsets.UTF_8)).also { value ->
+                require(value.observedAt in 0..4102444800000L && value.key.matches(Regex("[a-f0-9]{64}")))
+            }
+        }
+        return transaction(true) { c ->
+            val clauses=mutableListOf<String>()
+            if(country!=null) clauses+="country=?"
+            if(platform!=null) clauses+="platform=?"
+            fun bind(statement:java.sql.PreparedStatement):Int {
+                var index=1
+                country?.let {statement.setString(index++,it.name)}
+                platform?.let {statement.setString(index++,it.name)}
+                return index
+            }
+            val where=if(clauses.isEmpty()) "" else " WHERE "+clauses.joinToString(" AND ")
+            var total=0L;var unclassified=0L;var platforms=0;var latest:Long?=null
+            c.prepareStatement("SELECT count(*),count(*) FILTER (WHERE basis='UNKNOWN' OR service='UNKNOWN'),count(DISTINCT platform),max(observed_at) FROM market.events$where").use { s ->
+                bind(s)
+                s.executeQuery().use {r->r.next();total=r.getLong(1);unclassified=r.getLong(2);platforms=r.getInt(3);latest=r.getTimestamp(4)?.time}
+            }
+            // The record key is specific to one event. Never expose contributor/account identifiers in cursors.
+            val key="encode(sha256(convert_to(contributor || ':' || event_id::text,'UTF8')),'hex')"
+            val pageClauses=clauses.toMutableList()
+            if(position!=null) pageClauses+="(observed_at,$key)<(?,?)"
+            val pageWhere=if(pageClauses.isEmpty()) "" else " WHERE "+pageClauses.joinToString(" AND ")
+            val rows=c.prepareStatement("SELECT $key AS record_key,payload FROM market.events$pageWhere ORDER BY observed_at DESC,$key DESC LIMIT ?").use { s ->
+                var index=bind(s)
+                if(position!=null) {s.setTimestamp(index++,java.sql.Timestamp(position.observedAt));s.setString(index++,position.key)}
+                s.setInt(index,limit+1)
+                s.executeQuery().use {r->buildList {while(r.next()) {
+                    val offer=marketJson.decodeFromString<MarketOffer>(r.getString(2))
+                    add(OfferRecord(r.getString(1),offer,offer.ratio(MarketMetric.OFFER_PER_KM)?.toPlainString(),offer.ratio(MarketMetric.OFFER_PER_HOUR)?.toPlainString()))
+                }}}
+            }
+            val items=rows.take(limit)
+            val next=if(rows.size>limit) items.last().let { row ->
+                java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(marketJson.encodeToString(OfferRecordsCursor(row.offer.observedAt,row.key)).toByteArray(Charsets.UTF_8))
+            } else null
+            OfferRecordsPage(total,unclassified,platforms,latest,items,next)
         }
     }
     fun query(filter: AnalyticsFilter, now: Long = System.currentTimeMillis()): AnalyticsResult {

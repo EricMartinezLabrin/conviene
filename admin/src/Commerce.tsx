@@ -789,7 +789,7 @@ function CommercePanel({
                             icon: "radar",
                             label: "Revisar ofertas recibidas",
                             detail: "Comprueba los envíos de las apps",
-                            run: () => navigate("receipts"),
+                            run: () => navigate("market"),
                           },
                         ]
                       : []),

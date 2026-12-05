@@ -106,6 +106,20 @@ Herramientas futuras permitidas: `query_market_statistics(filter)`, `compare_mar
 
 Después de borrar originales permanecen medianas/percentiles aproximados, medias reconstruibles y patrones por ciudad, plataforma, servicio, estado, hora y día de semana a la granularidad retenida. No se pueden recuperar ofertas individuales, recalcular nuevas dimensiones que nunca se guardaron ni reconstruir aportaciones individuales eliminadas.
 
+## Inventario de ofertas del dashboard
+
+`GET /v1/admin/market/offers?limit=50` devuelve las ofertas individuales todavía conservadas, más recientes primero. No exige país, app, servicio, base de tarifa ni mínimos de muestra. Incluye clasificaciones `UNKNOWN`; esto no cambia los requisitos de calidad para publicar referencias estadísticas.
+
+- `limit`: entero de 1 a 5000, predeterminado 50. La interfaz ofrece 10, 20, 50, 100, 500, 1000 y 5000.
+- `country` y `platform`: filtros opcionales. Sin ellos se incluyen todos los países y plataformas disponibles.
+- `cursor`: valor opaco de `nextCursor` de la página anterior, manteniendo filtros. `null` indica última página. Cambiar filtros, límite o actualizar vuelve al inicio.
+- Respuesta: `total`, `unclassified`, `platforms`, `latestAt`, `items` y `nextCursor`. Cada registro contiene una clave por evento, `offer`, `offeredPerKm` y `offeredPerHour`. No expone identificadores de cuentas o contribuyentes.
+- Los cocientes usan pago ofrecido y segmentos completos; si faltan datos se devuelve `null`. No son utilidad, ingreso neto verificado ni veredictos del semáforo personal.
+
+Requiere el mismo permiso de lectura global que salud y recepción; los rangos comerciales de líder y vendedor no adquieren acceso global. Conserva las validaciones, límites de lectura y retención existentes. Paginación por fecha y clave de evento evita perder registros con la misma fecha. No es una instantánea congelada: nuevas ofertas, revisiones y limpieza pueden cambiar los totales entre consultas.
+
+Desplegar **servidor primero y admin después**. No requiere migración y conserva las rutas anteriores. Si el servidor anterior responde 404, el admin indica que falta actualizarlo. Ver contrato en [openapi-market.json](openapi-market.json).
+
 ## Referencias nacionales
 
 No se sembraron cifras nacionales. Fuentes investigadas: [INEGI ENOE](https://www.inegi.org.mx/programas/enoe/), [OIT: plataformas digitales](https://www.ilo.org/sites/default/files/wcmsp5/groups/public/%40dgreports/%40dcomm/%40publ/documents/publication/wcms_823118.pdf), [Dirección del Trabajo de Chile](https://dt.gob.cl/portal/1629/articles-123451_recurso_1_.pdf). Sus poblaciones y metodologías no justifican convertir ingresos laborales o estudios cualitativos en tarifas nacionales comparables por km/h de oferta. Un administrador puede registrar una estimación provisional para simulación, o publicar una referencia documentada y verificada con moneda, plataforma, servicio, base, metodología, fuente HTTPS y vigencia. Sin evidencia suficiente se muestra el cálculo y la falta de referencia; nunca una cifra inventada.

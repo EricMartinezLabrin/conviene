@@ -2323,6 +2323,85 @@
           }
         }
       }
+    },
+    "/v1/admin/market/offers": {
+      "get": {
+        "summary": "Paginated inventory of retained offers",
+        "description": "Global administration read scope, as for health and receipts. Includes UNKNOWN service and fare basis. Offered-price ratios are not net profit or a published market reference. Does not return contributor or account identifiers. Read only; no schema migration required.",
+        "security": [
+          {
+            "Clerk": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque nextCursor from the preceding page, with the same optional filters. Newest first, stable tie ordering. Refresh without cursor for new offers.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MX",
+                "CL"
+              ]
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "UBER",
+                "DIDI",
+                "INDRIVE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching totals and one page of retained records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferRecordsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, cursor or optional filter"
+          },
+          "401": {
+            "description": "Missing or invalid session"
+          },
+          "403": {
+            "description": "Global administration read permission required"
+          },
+          "429": {
+            "description": "Read request rate exceeded"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3549,6 +3628,84 @@
         },
         "required": [],
         "additionalProperties": false
+      },
+      "OfferRecord": {
+        "type": "object",
+        "required": [
+          "key",
+          "offer",
+          "offeredPerKm",
+          "offeredPerHour"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Opaque per-event key; not a contributor identifier"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/Offer"
+          },
+          "offeredPerKm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Offered fare / total km when both segments are known and total is positive"
+          },
+          "offeredPerHour": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Offered fare * 60 / total minutes when both segments are known and total is positive"
+          }
+        }
+      },
+      "OfferRecordsPage": {
+        "type": "object",
+        "required": [
+          "total",
+          "unclassified",
+          "platforms",
+          "latestAt",
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unclassified": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Service or fare basis UNKNOWN"
+          },
+          "platforms": {
+            "type": "integer"
+          },
+          "latestAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Latest matching offer timestamp in epoch milliseconds"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+              "$ref": "#/components/schemas/OfferRecord"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       }
     }
   }

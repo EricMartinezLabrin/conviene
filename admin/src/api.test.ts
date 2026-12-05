@@ -3,11 +3,29 @@ import assert from "node:assert/strict";
 import { makeApi } from "./api.ts";
 import { recentDayFilters } from "./analytics.ts";
 import { activityDays, pagesFor } from "./dashboard.ts";
+import { knownTotal, offerRecordsPath, resultLimits } from "./offerRecords.ts";
+
+test("raw inventory starts unfiltered and supports all requested page sizes", () => {
+  assert.equal(offerRecordsPath(50), "/v1/admin/market/offers?limit=50");
+  for (const size of [10, 20, 50, 100, 1000, 5000]) {
+    assert.ok(resultLimits.includes(size));
+    assert.ok(offerRecordsPath(size).includes("limit=" + size));
+  }
+  assert.equal(
+    offerRecordsPath(20, "opaque+cursor", "MX", "DIDI"),
+    "/v1/admin/market/offers?limit=20&cursor=opaque%2Bcursor&country=MX&platform=DIDI",
+  );
+  for (const invalid of [0, 5001, 1.5, NaN])
+    assert.throws(() => offerRecordsPath(invalid));
+  assert.equal(knownTotal(null, 9), null);
+  assert.equal(knownTotal(1, null), null);
+  assert.equal(knownTotal(1, 9), 10);
+});
 
 test("dashboard navigation preserves role scopes and hides global data from commercial staff", () => {
   const pages = (role: "SUPERADMIN" | "LEADER" | "SELLER") =>
     pagesFor({ subject: "user_test", role, country: "MX" }).map((p) => p.id);
-  assert.ok(pages("SUPERADMIN").includes("receipts"));
+  assert.equal(pages("SUPERADMIN")[0], "market");
   assert.ok(pages("SUPERADMIN").includes("audit"));
   assert.ok(pages("LEADER").includes("country"));
   assert.ok(pages("LEADER").includes("team"));

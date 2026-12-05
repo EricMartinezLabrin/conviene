@@ -20,14 +20,9 @@ import {
 } from "@mui/material";
 import { money } from "./dashboard";
 import { policyLabels, type Health, type Reference, type Stats } from "./api";
-import {
-  Trend,
-  Governance,
-  OperationalMetrics,
-  ReceivedOffers,
-  type Region,
-} from "./Analysis";
+import { Trend, Governance, OperationalMetrics, type Region } from "./Analysis";
 import { EmptyState, Icon, Metric, PageHeading, Panel } from "./DashboardUI";
+import { OffersDashboard } from "./OffersDashboard";
 import type { MarketProps } from "./Commerce";
 export default function MarketAdmin({ api, page }: MarketProps) {
   const tab =
@@ -82,20 +77,26 @@ export default function MarketAdmin({ api, page }: MarketProps) {
     if (!api) return;
     const me = await api<{ role: string }>("/v1/admin/market/me");
     setRole(me.role);
-    const [h, r, p, c] = await Promise.all([
-      api<Health>("/v1/admin/market/health"),
-      api<Reference[]>("/v1/admin/market/references"),
-      api<Record<string, number | string>>("/v1/admin/market/policy"),
-      api<typeof regions>("/v1/market/regions"),
+    await Promise.all([
+      api<Region[]>("/v1/market/regions").then(setRegions),
+      ...(tab === 3
+        ? [api<Health>("/v1/admin/market/health").then(setHealth)]
+        : []),
+      ...(tab === 1
+        ? [api<Reference[]>("/v1/admin/market/references").then(setReferences)]
+        : []),
+      ...(tab === 2
+        ? [
+            api<Record<string, number | string>>(
+              "/v1/admin/market/policy",
+            ).then(setPolicy),
+          ]
+        : []),
     ]);
-    setHealth(h);
-    setReferences(r);
-    setPolicy(p);
-    setRegions(c);
   }
   useEffect(() => {
     void action(load);
-  }, [api]);
+  }, [api, tab]);
   useEffect(() => {
     setStats(null);
   }, [
@@ -198,21 +199,23 @@ export default function MarketAdmin({ api, page }: MarketProps) {
   ] ?? ["mercado", "Mercado", ""];
   return (
     <div className="content-stack">
-      <PageHeading
-        eyebrow={heading[0]}
-        title={heading[1]}
-        description={heading[2]}
-        tone={tab < 3 || tab === 5 ? "orange" : "blue"}
-        action={
-          <Button
-            disabled={busy}
-            onClick={() => void action(load)}
-            startIcon={<Icon name="refresh" />}
-          >
-            Actualizar
-          </Button>
-        }
-      />
+      {tab !== 0 && tab !== 5 && (
+        <PageHeading
+          eyebrow={heading[0]}
+          title={heading[1]}
+          description={heading[2]}
+          tone={tab < 3 || tab === 5 ? "orange" : "blue"}
+          action={
+            <Button
+              disabled={busy}
+              onClick={() => void action(load)}
+              startIcon={<Icon name="refresh" />}
+            >
+              Actualizar
+            </Button>
+          }
+        />
+      )}
       {error && (
         <Alert severity="error" onClose={() => setError("")}>
           {error}
@@ -221,262 +224,267 @@ export default function MarketAdmin({ api, page }: MarketProps) {
       {busy && <LinearProgress aria-label="Consultando mercado" />}
       {role && (
         <>
-          {tab === 5 && <ReceivedOffers api={api} regions={regions} />}
+          {(tab === 0 || tab === 5) && (
+            <OffersDashboard api={api} regions={regions} />
+          )}
           <div className="market-content">
             {tab === 0 && (
-              <Panel
-                title="Consulta de tarifas"
-                eyebrow="datos comparables · últimos 28 días"
-                tone="orange"
-              >
-                <Stack
-                  className="market-filter-stack"
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
-                >
-                  <TextField
-                    select
-                    label="País"
-                    value={country}
-                    onChange={(e) => {
-                      const c = e.target.value as "MX" | "CL";
-                      setCountry(c);
-                      setRegion("");
-                      if (c === "CL" && platform === "DIDI")
-                        setPlatform("UBER");
-                    }}
+              <details className="advanced-market">
+                <summary>Análisis de tarifas · avanzado</summary>
+                <div className="content-stack">
+                  <Panel
+                    title="Consulta de tarifas"
+                    eyebrow="datos comparables · últimos 28 días"
+                    tone="orange"
                   >
-                    <MenuItem value="MX">México · MXN</MenuItem>
-                    <MenuItem value="CL">Chile · CLP</MenuItem>
-                  </TextField>
-                  <TextField
-                    select
-                    label="Plataforma"
-                    value={platform}
-                    onChange={(e) =>
-                      setPlatform(e.target.value as typeof platform)
-                    }
-                  >
-                    {[
-                      "UBER",
-                      ...(country === "MX" ? ["DIDI"] : []),
-                      "INDRIVE",
-                    ].map((p) => (
-                      <MenuItem key={p} value={p}>
-                        {p}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    label="Ciudad"
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    sx={{ minWidth: 180 }}
-                  >
-                    <MenuItem value="">Nacional</MenuItem>
-                    {regions
-                      .filter((r) => r.country === country)
-                      .map((r) => (
-                        <MenuItem key={r.id} value={r.id}>
-                          {r.name}
+                    <Stack
+                      className="market-filter-stack"
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={2}
+                    >
+                      <TextField
+                        select
+                        label="País"
+                        value={country}
+                        onChange={(e) => {
+                          const c = e.target.value as "MX" | "CL";
+                          setCountry(c);
+                          setRegion("");
+                          if (c === "CL" && platform === "DIDI")
+                            setPlatform("UBER");
+                        }}
+                      >
+                        <MenuItem value="MX">México · MXN</MenuItem>
+                        <MenuItem value="CL">Chile · CLP</MenuItem>
+                      </TextField>
+                      <TextField
+                        select
+                        label="Plataforma"
+                        value={platform}
+                        onChange={(e) =>
+                          setPlatform(e.target.value as typeof platform)
+                        }
+                      >
+                        {[
+                          "UBER",
+                          ...(country === "MX" ? ["DIDI"] : []),
+                          "INDRIVE",
+                        ].map((p) => (
+                          <MenuItem key={p} value={p}>
+                            {p}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        select
+                        label="Ciudad"
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                        sx={{ minWidth: 180 }}
+                      >
+                        <MenuItem value="">Nacional</MenuItem>
+                        {regions
+                          .filter((r) => r.country === country)
+                          .map((r) => (
+                            <MenuItem key={r.id} value={r.id}>
+                              {r.name}
+                            </MenuItem>
+                          ))}
+                      </TextField>
+                      <TextField
+                        select
+                        label="Indicador"
+                        value={metric}
+                        onChange={(e) => setMetric(e.target.value)}
+                      >
+                        <MenuItem value="OFFER_PER_KM">Tarifa por km</MenuItem>
+                        <MenuItem value="OFFER_PER_HOUR">
+                          Tarifa por hora de oferta
                         </MenuItem>
-                      ))}
-                  </TextField>
-                  <TextField
-                    select
-                    label="Indicador"
-                    value={metric}
-                    onChange={(e) => setMetric(e.target.value)}
-                  >
-                    <MenuItem value="OFFER_PER_KM">Tarifa por km</MenuItem>
-                    <MenuItem value="OFFER_PER_HOUR">
-                      Tarifa por hora de oferta
-                    </MenuItem>
-                    <MenuItem value="SHIFT_REVENUE_PER_HOUR">
-                      Facturación por hora de jornada
-                    </MenuItem>
-                  </TextField>
-                  <Button disabled={busy} onClick={() => void query()}>
-                    Consultar
-                  </Button>
-                </Stack>
-                <Stack
-                  className="market-filter-stack"
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
-                  useFlexGap
-                  sx={{ flexWrap: "wrap" }}
-                >
-                  <TextField
-                    select
-                    label="Servicio"
-                    value={serviceType}
-                    onChange={(e) => setServiceType(e.target.value)}
-                  >
-                    {[
-                      ["RIDE", "Pasajeros"],
-                      ["RIDE_PLUS", "Viaje+"],
-                      ["DELIVERY", "Reparto"],
-                      ["UNKNOWN", "Sin identificar"],
-                    ].map(([v, l]) => (
-                      <MenuItem key={v} value={v}>
-                        {l}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    label="Base de tarifa"
-                    value={fareBasis}
-                    onChange={(e) => setFareBasis(e.target.value)}
-                  >
-                    <MenuItem value="DRIVER_PAYMENT">
-                      Pago al conductor
-                    </MenuItem>
-                    <MenuItem value="GROSS_BEFORE_COMMISSION">
-                      Antes de comisión
-                    </MenuItem>
-                  </TextField>
-                  <TextField
-                    select
-                    label="Confirmación"
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                  >
-                    {[
-                      ["", "Todas"],
-                      ["RECEIVED", "Recibida"],
-                      ["ACCEPTED_CONFIRMED", "Aceptación confirmada"],
-                      ["COMPLETED_CONFIRMED", "Finalización confirmada"],
-                    ].map(([v, l]) => (
-                      <MenuItem key={v} value={v}>
-                        {l}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    label="Hora local (0–23; vacío todas)"
-                    type="number"
-                    value={hour}
-                    onChange={(e) => setHour(e.target.value)}
+                        <MenuItem value="SHIFT_REVENUE_PER_HOUR">
+                          Facturación por hora de jornada
+                        </MenuItem>
+                      </TextField>
+                      <Button disabled={busy} onClick={() => void query()}>
+                        Consultar
+                      </Button>
+                    </Stack>
+                    <Stack
+                      className="market-filter-stack"
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={2}
+                      useFlexGap
+                      sx={{ flexWrap: "wrap" }}
+                    >
+                      <TextField
+                        select
+                        label="Servicio"
+                        value={serviceType}
+                        onChange={(e) => setServiceType(e.target.value)}
+                      >
+                        {[
+                          ["RIDE", "Pasajeros"],
+                          ["RIDE_PLUS", "Viaje+"],
+                          ["DELIVERY", "Reparto"],
+                          ["UNKNOWN", "Sin identificar"],
+                        ].map(([v, l]) => (
+                          <MenuItem key={v} value={v}>
+                            {l}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        select
+                        label="Base de tarifa"
+                        value={fareBasis}
+                        onChange={(e) => setFareBasis(e.target.value)}
+                      >
+                        <MenuItem value="DRIVER_PAYMENT">
+                          Pago al conductor
+                        </MenuItem>
+                        <MenuItem value="GROSS_BEFORE_COMMISSION">
+                          Antes de comisión
+                        </MenuItem>
+                      </TextField>
+                      <TextField
+                        select
+                        label="Confirmación"
+                        value={state}
+                        onChange={(e) => setState(e.target.value)}
+                      >
+                        {[
+                          ["", "Todas"],
+                          ["RECEIVED", "Recibida"],
+                          ["ACCEPTED_CONFIRMED", "Aceptación confirmada"],
+                          ["COMPLETED_CONFIRMED", "Finalización confirmada"],
+                        ].map(([v, l]) => (
+                          <MenuItem key={v} value={v}>
+                            {l}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        label="Hora local (0–23; vacío todas)"
+                        type="number"
+                        value={hour}
+                        onChange={(e) => setHour(e.target.value)}
+                      />
+                      <TextField
+                        label="Día (1 lunes–7 domingo)"
+                        type="number"
+                        value={weekday}
+                        onChange={(e) => setWeekday(e.target.value)}
+                      />
+                      <TextField
+                        label="Percentil (1–99)"
+                        type="number"
+                        value={percentile}
+                        onChange={(e) => setPercentile(Number(e.target.value))}
+                      />
+                    </Stack>
+                    {stats && (
+                      <Box sx={{ mt: 3 }}>
+                        <div className="metrics-grid">
+                          <Metric
+                            label="Mediana de la tarifa"
+                            value={
+                              stats.median
+                                ? money(stats.median, stats.currency)
+                                : "Sin referencia"
+                            }
+                            detail={stats.source ?? "Sin fuente comparable"}
+                            tone="orange"
+                          />
+                          <Metric
+                            label="Ofertas comparables"
+                            value={stats.sampleSize}
+                            detail="Coinciden con los filtros de consulta"
+                            icon="radar"
+                          />
+                          <Metric
+                            label="Cuentas representadas"
+                            value={stats.contributors}
+                            detail="Cota inferior · no personas verificadas"
+                            icon="users"
+                            tone="lilac"
+                          />
+                          <Metric
+                            label="Muestra"
+                            value={
+                              (
+                                {
+                                  AVAILABLE: "Disponible",
+                                  INSUFFICIENT: "Insuficiente",
+                                  MISSING: "Sin coincidencias",
+                                  STALE: "Antigua",
+                                  UNSUPPORTED: "No compatible",
+                                } as Record<string, string>
+                              )[stats.availability] ?? stats.availability
+                            }
+                            detail={
+                              "Confianza " +
+                              (
+                                {
+                                  LOW: "baja",
+                                  MEDIUM: "media",
+                                  HIGH: "alta",
+                                } as Record<string, string>
+                              )[stats.confidence]
+                            }
+                            icon="layers"
+                            tone="blue"
+                          />
+                        </div>
+                        <details className="filters-details">
+                          <summary>Metodología y detalle estadístico</summary>
+                          <Typography variant="body2">
+                            Percentil solicitado:{" "}
+                            {stats.percentileValue ?? "Sin datos"} · Media de
+                            cocientes: {stats.meanOfRatios ?? "Sin datos"} ·
+                            Cociente de totales:{" "}
+                            {stats.ratioOfTotals ?? "Sin datos"}
+                          </Typography>
+                          <Typography variant="body2">
+                            Excluidas: {stats.excluded ?? 0} · Rango observado:{" "}
+                            {stats.minimum ?? "—"} a {stats.maximum ?? "—"}
+                          </Typography>
+                          {stats.limitations.map((text, i) => (
+                            <p key={i} className="quiet-note">
+                              {text}
+                            </p>
+                          ))}
+                        </details>
+                      </Box>
+                    )}
+                  </Panel>
+                  <Trend
+                    key={JSON.stringify([
+                      country,
+                      platform,
+                      metric,
+                      region,
+                      serviceType,
+                      fareBasis,
+                      state,
+                      hour,
+                      weekday,
+                    ])}
+                    api={api}
+                    filter={{
+                      country,
+                      platform,
+                      metric,
+                      regionId: region || null,
+                      serviceType,
+                      fareBasis,
+                      state: state || null,
+                      hour: hour === "" ? null : Number(hour),
+                      weekday: weekday === "" ? null : Number(weekday),
+                    }}
+                    onError={setError}
                   />
-                  <TextField
-                    label="Día (1 lunes–7 domingo)"
-                    type="number"
-                    value={weekday}
-                    onChange={(e) => setWeekday(e.target.value)}
-                  />
-                  <TextField
-                    label="Percentil (1–99)"
-                    type="number"
-                    value={percentile}
-                    onChange={(e) => setPercentile(Number(e.target.value))}
-                  />
-                </Stack>
-                {stats && (
-                  <Box sx={{ mt: 3 }}>
-                    <div className="metrics-grid">
-                      <Metric
-                        label="Mediana de la tarifa"
-                        value={
-                          stats.median
-                            ? money(stats.median, stats.currency)
-                            : "Sin referencia"
-                        }
-                        detail={stats.source ?? "Sin fuente comparable"}
-                        tone="orange"
-                      />
-                      <Metric
-                        label="Ofertas comparables"
-                        value={stats.sampleSize}
-                        detail="Coinciden con los filtros de consulta"
-                        icon="radar"
-                      />
-                      <Metric
-                        label="Cuentas representadas"
-                        value={stats.contributors}
-                        detail="Cota inferior · no personas verificadas"
-                        icon="users"
-                        tone="lilac"
-                      />
-                      <Metric
-                        label="Muestra"
-                        value={
-                          (
-                            {
-                              AVAILABLE: "Disponible",
-                              INSUFFICIENT: "Insuficiente",
-                              MISSING: "Sin coincidencias",
-                              STALE: "Antigua",
-                              UNSUPPORTED: "No compatible",
-                            } as Record<string, string>
-                          )[stats.availability] ?? stats.availability
-                        }
-                        detail={
-                          "Confianza " +
-                          (
-                            {
-                              LOW: "baja",
-                              MEDIUM: "media",
-                              HIGH: "alta",
-                            } as Record<string, string>
-                          )[stats.confidence]
-                        }
-                        icon="layers"
-                        tone="blue"
-                      />
-                    </div>
-                    <details className="filters-details">
-                      <summary>Metodología y detalle estadístico</summary>
-                      <Typography variant="body2">
-                        Percentil solicitado:{" "}
-                        {stats.percentileValue ?? "Sin datos"} · Media de
-                        cocientes: {stats.meanOfRatios ?? "Sin datos"} ·
-                        Cociente de totales:{" "}
-                        {stats.ratioOfTotals ?? "Sin datos"}
-                      </Typography>
-                      <Typography variant="body2">
-                        Excluidas: {stats.excluded ?? 0} · Rango observado:{" "}
-                        {stats.minimum ?? "—"} a {stats.maximum ?? "—"}
-                      </Typography>
-                      {stats.limitations.map((text, i) => (
-                        <p key={i} className="quiet-note">
-                          {text}
-                        </p>
-                      ))}
-                    </details>
-                  </Box>
-                )}
-              </Panel>
-            )}
-            {tab === 0 && api && (
-              <Trend
-                key={JSON.stringify([
-                  country,
-                  platform,
-                  metric,
-                  region,
-                  serviceType,
-                  fareBasis,
-                  state,
-                  hour,
-                  weekday,
-                ])}
-                api={api}
-                filter={{
-                  country,
-                  platform,
-                  metric,
-                  regionId: region || null,
-                  serviceType,
-                  fareBasis,
-                  state: state || null,
-                  hour: hour === "" ? null : Number(hour),
-                  weekday: weekday === "" ? null : Number(weekday),
-                }}
-                onError={setError}
-              />
+                </div>
+              </details>
             )}
 
             {tab === 4 && (
