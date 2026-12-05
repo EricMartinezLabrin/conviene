@@ -1,0 +1,519 @@
+---
+import { Image } from "astro:assets";
+import Layout from "../layouts/Layout.astro";
+import driver from "../assets/conductor.png";
+import radar from "../assets/radar.png";
+import finances from "../assets/finanzas.png";
+import rules from "../assets/reglas.png";
+import { readConfig } from "../config.mjs";
+const config = readConfig(import.meta.env);
+const downloadUrl = config.playUrl || config.apkUrl;
+const faqs = [
+  [
+    "¿Conviene acepta viajes por mí?",
+    "No. Conviene te ayuda a evaluar la información disponible. Tú eliges si aceptas o rechazas en la plataforma. No pulsa botones de otras aplicaciones.",
+  ],
+  [
+    "¿Con qué plataformas puedo usarla?",
+    "Incluye lectura de ofertas de Uber, DiDi e inDrive. La disponibilidad depende del país, servicio, versión y formato de la oferta. Configura las plataformas que utilizas y comprueba la lectura en tu teléfono.",
+  ],
+  [
+    "¿Qué necesito para empezar?",
+    "Un teléfono con Android 8 o posterior, una cuenta Conviene y acceso Premium para el radar y las funciones de registro. Tú autorizas la lectura de pantalla, el panel flotante y, cuando corresponda, la captura.",
+  ],
+  [
+    "¿Cómo se paga Premium?",
+    "Desde la app, mediante Google Play. Antes de confirmar verás el precio en tu moneda, el periodo y las condiciones. La suscripción se renueva automáticamente; puedes cancelar la renovación desde Google Play.",
+  ],
+  [
+    "¿Qué pasa con mis capturas y mis datos?",
+    "El reconocimiento de pantalla se procesa en tu teléfono. Las capturas no se guardan ni se envían al servidor. Compartir campos estadísticos de ofertas es opcional y requiere un consentimiento independiente. El inicio de sesión y las compras utilizan servicios en línea.",
+  ],
+  [
+    "¿Puedo usarla sin internet?",
+    "Con una verificación previa, el acceso puede mantenerse hasta 24 horas y nunca después de su vencimiento. Las compras, el inicio de sesión y la sincronización requieren conexión.",
+  ],
+  [
+    "¿Me garantiza ganar más?",
+    "No. Las evaluaciones son estimaciones según los datos disponibles y los costos que configures. Conviene te da información para decidir; la demanda, los gastos y los resultados de cada conductor cambian.",
+  ],
+];
+---
+
+<Layout>
+  <main id="contenido">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-eyebrow">
+        <span class="eyebrow">{"{ HECHO PARA CONDUCTORES }"}</span>
+        <span class="availability">
+          <span aria-hidden="true">✳</span> Android · México y Chile
+        </span>
+      </div>
+      <div class="wrap hero-title-wrap">
+        <h1 id="hero-title">
+          Que cada viaje
+          <br />
+          <span class="hero-last">
+            valga <span class="green">la pena.</span>
+            <svg class="hero-flower" viewBox="0 0 100 100" aria-hidden="true">
+              <path
+                d="M50 8C65-8 77 12 69 29C92 16 104 40 81 50C104 65 88 87 69 73C76 96 51 108 45 83C30 105 7 86 24 69C0 76-9 48 17 44C-5 28 17 7 34 24C30 0 49-4 50 8Z"
+                fill="#fec5fb"
+              />
+            </svg>
+          </span>
+        </h1>
+      </div>
+      <div class="wrap hero-bottom">
+        <p>
+          Lo que cobras no es lo que ganas.
+          <br />
+          <strong>Decide con tus costos a la vista.</strong>
+        </p>
+        <div class="hero-actions">
+          <a class="button accent" href="#descargar">
+            Quiero Conviene <span aria-hidden="true">↗</span>
+          </a>
+          <a class="text-link" href="#como-funciona">
+            Conoce cómo funciona <span aria-hidden="true">↓</span>
+          </a>
+        </div>
+      </div>
+      <div class="hero-scene wrap">
+        <Image
+          class="driver-image"
+          src={driver}
+          alt="Conductor en un auto estacionado al atardecer en Ciudad de México"
+          widths={[640, 960, 1440]}
+          sizes="(max-width: 700px) 100vw, 90vw"
+          format="webp"
+          loading="eager"
+          fetchpriority="high"
+        />
+        <div class="scene-caption">
+          <span class="eyebrow">{"{ MÁS CLARIDAD. MENOS SUPOSICIONES. }"}</span>
+          <p>
+            Tu próxima decisión
+            <br />
+            empieza con números.
+          </p>
+        </div>
+        <div class="offer-demo" aria-label="Ejemplo ilustrativo de evaluación">
+          <div class="offer-heading">
+            <span class="demo-dot"></span>
+            <span>UNA OFERTA. MÁS CONTEXTO.</span>
+            <span aria-hidden="true">↗</span>
+          </div>
+          <p class="offer-price">
+            $120<span> MXN</span>
+          </p>
+          <div class="offer-metrics">
+            <span>
+              Recorrido informado<strong>8 km</strong>
+            </span>
+            <span>
+              Tiempo informado<strong>25 min</strong>
+            </span>
+          </div>
+          <div class="offer-result">
+            <span aria-hidden="true">↗</span>
+            <div>
+              Mira más allá de la tarifa.
+              <small>Considera recogida, costos y tus mínimos.</small>
+            </div>
+          </div>
+          <p class="demo-note">Ejemplo ilustrativo, no es una oferta real.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="platform-strip wrap">
+      <span>Pensada para tu jornada en</span>
+      <div>
+        <span>Uber</span>
+        <span>DiDi</span>
+        <span>inDrive</span>
+      </div>
+      <p>
+        Según país, servicio y formato de oferta. Sin afiliación con las
+        plataformas.
+      </p>
+    </div>
+
+    <section id="como-funciona" class="section wrap">
+      <div class="section-heading">
+        <span class="eyebrow">{"{ ELIGE CON MÁS INFORMACIÓN }"}</span>
+        <h2>
+          Más kilómetros
+          <br />
+          no siempre son <span class="pink">más ganancia.</span>
+        </h2>
+      </div>
+      <div class="benefit-grid">
+        <article>
+          <span class="feature-index green">01 / ANTES DEL VIAJE</span>
+          <h3>Una tarifa necesita contexto.</h3>
+          <p>
+            Evalúa distancia, tiempo y recogida cuando estén disponibles. Tus
+            mínimos te ayudan a poner cada oferta en perspectiva.
+          </p>
+        </article>
+        <article>
+          <span class="feature-index orange">02 / DURANTE TU JORNADA</span>
+          <h3>Tu auto también tiene costos.</h3>
+          <p>
+            Configura combustible o energía, mantenimiento y otros gastos.
+            Trabaja con tus números, no con una receta para todos.
+          </p>
+        </article>
+        <article>
+          <span class="feature-index blue">03 / AL CERRAR EL DÍA</span>
+          <h3>Lo cobrado es solo el inicio.</h3>
+          <p>
+            Registra viajes y gastos. Distingue el dinero en caja de la utilidad
+            estimada y entiende mejor tu jornada.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section
+      class="section product-section wrap"
+      aria-labelledby="product-title"
+    >
+      <div class="product-copy">
+        <span class="eyebrow">{"{ CONOCE CONVIENE }"}</span>
+        <h2 id="product-title">
+          Tu copiloto.
+          <br />
+          <span class="green">Tus reglas.</span>
+        </h2>
+        <p class="lead">Las herramientas que necesitas, en el mismo lugar.</p>
+        <div
+          class="screen-selector"
+          role="group"
+          aria-label="Explorar pantallas de la app"
+        >
+          <button class="screen-option" data-screen="radar" aria-pressed="true">
+            <span class="green">↗</span>
+            <span>
+              <strong>Radar de ofertas</strong>
+              <small>La información importante, a la vista.</small>
+            </span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button
+            class="screen-option"
+            data-screen="finanzas"
+            aria-pressed="false"
+          >
+            <span class="blue">≋</span>
+            <span>
+              <strong>Finanzas de tu jornada</strong>
+              <small>Viajes, gastos y reportes en un lugar.</small>
+            </span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button
+            class="screen-option"
+            data-screen="reglas"
+            aria-pressed="false"
+          >
+            <span class="lilac">✳</span>
+            <span>
+              <strong>Mínimos a tu medida</strong>
+              <small>Tú defines qué vale tu tiempo.</small>
+            </span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+        <p class="caption">
+          Capturas reales de una versión de desarrollo con datos de ejemplo. La
+          lectura requiere tus permisos; no acepta viajes por ti.
+        </p>
+      </div>
+      <div class="phone-stage">
+        <div class="orbit orbit-one" aria-hidden="true"></div>
+        <div class="orbit orbit-two" aria-hidden="true"></div>
+        <div class="phone-frame">
+          <Image
+            id="screen-radar"
+            class="app-screen"
+            src={radar}
+            alt="Pantalla Radar de Conviene: meta diaria y registro de jornada, datos de ejemplo"
+            width={360}
+            format="webp"
+            loading="lazy"
+          />
+          <Image
+            id="screen-finanzas"
+            class="app-screen"
+            src={finances}
+            alt="Pantalla Finanzas de Conviene: utilidad estimada y caja real, datos de ejemplo"
+            width={360}
+            format="webp"
+            loading="lazy"
+            hidden
+          />
+          <Image
+            id="screen-reglas"
+            class="app-screen"
+            src={rules}
+            alt="Pantalla de configuración de mínimos y reglas de Conviene"
+            width={360}
+            format="webp"
+            loading="lazy"
+            hidden
+          />
+        </div>
+        <span class="phone-label">MENOS INTUICIÓN. MÁS INFORMACIÓN.</span>
+      </div>
+    </section>
+
+    <section class="section steps-section wrap">
+      <span class="eyebrow">{"{ TU PRIMERA JORNADA CON CONVIENE }"}</span>
+      <h2>
+        De instalar
+        <br />a <span class="lilac">decidir mejor.</span>
+      </h2>
+      <ol class="steps">
+        <li>
+          <span>01</span>
+          <h3>Hazla tuya.</h3>
+          <p>
+            Descarga Conviene, crea tu cuenta y activa Premium desde la app.
+          </p>
+        </li>
+        <li>
+          <span>02</span>
+          <h3>Pon tus números.</h3>
+          <p>
+            Configura tu vehículo, tus costos y lo mínimo que esperas de cada
+            viaje.
+          </p>
+        </li>
+        <li>
+          <span>03</span>
+          <h3>Toma el control.</h3>
+          <p>
+            Autoriza los permisos, inicia el radar y evalúa la información
+            disponible. Tú decides.
+          </p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="premium" class="section premium-section wrap">
+      <div class="premium-intro">
+        <span class="eyebrow">{"{ CONVIENE PREMIUM }"}</span>
+        <h2>
+          Tu jornada merece
+          <br />
+          <span class="orange">más claridad.</span>
+        </h2>
+        <p class="lead">
+          Radar, finanzas y herramientas de conducción. Elige cómo acompañar tu
+          trabajo.
+        </p>
+        <ul class="check-list">
+          <li>Evaluación de ofertas y panel flotante</li>
+          <li>Costos y mínimos personalizados</li>
+          <li>Registro de viajes, gastos y jornadas</li>
+          <li>Reportes y ubicación de estacionamiento</li>
+        </ul>
+        <p class="caption">
+          Necesitas una cuenta. Las funciones dependen de la información
+          disponible y de los permisos que autorices.
+        </p>
+      </div>
+      <div class="plan-stack">
+        {[
+          {
+            name: "Mensual",
+            period: "Mes a mes.",
+            text: "Para empezar a trabajar con tus números.",
+            id: "monthly",
+          },
+          {
+            name: "Anual",
+            period: "Todo un año.",
+            text: "Para hacer de la claridad un hábito.",
+            id: "annual",
+          },
+        ].map((plan) => (
+          <article class="plan">
+            <div class="plan-top">
+              <span>{plan.name}</span>
+              <span aria-hidden="true">↗</span>
+            </div>
+            <h3>{plan.period}</h3>
+            <p>{plan.text}</p>
+            <p class="plan-price">Precio y moneda en Google Play</p>
+            {config.playUrl ? (
+              <a
+                class="button accent"
+                href={config.playUrl}
+                data-track="subscribe_click"
+                data-placement={plan.id}
+                data-destination="play"
+              >
+                Elegir {plan.name.toLowerCase()} en la app{" "}
+                <span aria-hidden="true">↗</span>
+              </a>
+            ) : (
+              <a class="button" href="#descargar">
+                Ver disponibilidad <span aria-hidden="true">↗</span>
+              </a>
+            )}
+          </article>
+        ))}
+        <p class="caption">
+          La suscripción se contrata dentro de la app y se renueva
+          automáticamente. Google Play muestra el precio y las condiciones antes
+          de pagar. Cancela la renovación desde tu cuenta de Google Play. Las
+          pruebas gratuitas, si están disponibles, dependen de tu elegibilidad.
+        </p>
+      </div>
+    </section>
+
+    <section class="section privacy-section wrap">
+      <span class="eyebrow">{"{ EL CONTROL SIGUE SIENDO TUYO }"}</span>
+      <div class="privacy-grid">
+        <h2>
+          Tu pantalla.
+          <br />
+          <span class="blue">Tu permiso.</span>
+        </h2>
+        <div>
+          <p class="lead">
+            El reconocimiento de las ofertas sucede en tu teléfono. Las capturas
+            no se guardan ni se envían al servidor.
+          </p>
+          <p>
+            Puedes detener el radar y retirar el consentimiento. La contribución
+            estadística es opcional y se activa por separado.
+          </p>
+          {config.appPrivacyUrl && (
+            <a class="text-link" href={config.appPrivacyUrl}>
+              Conoce cómo cuidamos tus datos ↗
+            </a>
+          )}
+        </div>
+      </div>
+    </section>
+
+    <section id="preguntas" class="section faq-section wrap">
+      <div>
+        <span class="eyebrow">{"{ ANTES DE ARRANCAR }"}</span>
+        <h2>
+          Buenas
+          <br />
+          <span class="pink">preguntas.</span>
+        </h2>
+        {config.supportEmail && (
+          <a
+            class="text-link"
+            href={`mailto:${config.supportEmail}`}
+            data-track="support_click"
+            data-destination="email"
+            data-placement="faq"
+          >
+            ¿Otra duda? Escríbenos ↗
+          </a>
+        )}
+      </div>
+      <div class="faq-list">
+        {faqs.map(([question, answer]) => (
+          <details>
+            <summary>
+              {question}
+              <span aria-hidden="true">+</span>
+            </summary>
+            <p>{answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section id="descargar" class="section download-section wrap">
+      <span class="eyebrow">{"{ TU SIGUIENTE VIAJE EMPIEZA AQUÍ }"}</span>
+      <h2>
+        Conduce con
+        <br />
+        <span class="green">más claridad.</span>
+      </h2>
+      <p class="lead">
+        Tu tiempo y tu auto cuentan.
+        <br />
+        Empieza a decidir con tus números.
+      </p>
+      <div class="download-actions">
+        {config.playUrl && (
+          <a
+            class="button accent"
+            href={config.playUrl}
+            data-track="download_click"
+            data-placement="download"
+            data-destination="play"
+          >
+            <svg
+              width="23"
+              height="25"
+              viewBox="0 0 23 25"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M2 2L21 12.5L2 23V2Z"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path d="M2 2L14 16.5M2 23L14 8.5" stroke="currentColor" />
+            </svg>
+            Descargar en Google Play <span aria-hidden="true">↗</span>
+          </a>
+        )}
+        {config.apkUrl && (
+          <a
+            class="button"
+            href={config.apkUrl}
+            data-track="download_click"
+            data-placement="download"
+            data-destination="apk"
+          >
+            Descargar APK para Android <span aria-hidden="true">↓</span>
+          </a>
+        )}
+        {!downloadUrl && (
+          <p class="launch-note">
+            <span class="green">✳</span> Estamos preparando el lanzamiento.
+            <br />
+            <span>La descarga aparecerá aquí cuando esté disponible.</span>
+          </p>
+        )}
+      </div>
+      <p class="caption">
+        Android 8 o posterior · Premium se contrata por separado dentro de la
+        app.
+        {config.apkUrl &&
+          " El APK se instala manualmente; descárgalo solo desde esta página oficial."}
+      </p>
+    </section>
+  </main>
+  <script>
+    const buttons =
+      document.querySelectorAll<HTMLButtonElement>("[data-screen]");
+    buttons.forEach((button) =>
+      button.addEventListener("click", () => {
+        buttons.forEach((item) =>
+          item.setAttribute("aria-pressed", String(item === button)),
+        );
+        document
+          .querySelectorAll<HTMLImageElement>(".app-screen")
+          .forEach((screen) => {
+            screen.hidden = screen.id !== `screen-${button.dataset.screen}`;
+          });
+      }),
+    );
+  </script>
+</Layout>

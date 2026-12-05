@@ -1,5 +1,9 @@
 # Conviene
 
+## Landing pública
+
+La landing comercial en Astro está en [`landing/`](landing/README.md), separada del panel administrativo. Incluye descarga configurable de Google Play/APK, planes que conducen a la compra dentro de la app, imágenes propias, capturas de producto y Google Analytics/Meta Pixel con consentimiento independiente. Consulta su README para ejecutar, configurar las rutas finales y desplegar en Dokploy. Sin URLs configuradas muestra el lanzamiento pendiente.
+
 ## Evolución: planificación y mercado
 
 Para el backend local, copia `.env.example` como `.env` en la raíz y configura PostgreSQL/Clerk; `:server:run` lo carga automáticamente. `BILLING_ENABLED=false` permite probar estadísticas sin Google Play y devuelve 503 en las rutas de compras. Instrucciones paso a paso en [DESPLIEGUE_MERCADO.md](docs/DESPLIEGUE_MERCADO.md#3-backend).

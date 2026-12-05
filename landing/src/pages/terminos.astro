@@ -1,0 +1,116 @@
+---
+import Layout from "../layouts/Layout.astro";
+import LegalNotice from "../components/LegalNotice.astro";
+import { readConfig } from "../config.mjs";
+import { legalPublicationErrors } from "../legal-policy.mjs";
+const config = readConfig(import.meta.env);
+---
+
+<Layout
+  title="Condiciones de uso y suscripción — Conviene"
+  description="Funcionamiento de Conviene, suscripciones de Google Play, renovación, cancelación y soporte."
+  noindex={legalPublicationErrors(config).length > 0}
+>
+  <main id="contenido" class="wrap legal-page">
+    <span class="eyebrow">{"{ USO Y SUSCRIPCIONES }"}</span>
+    <h1>
+      Reglas claras.
+      <br />
+      <span class="orange">Desde el inicio.</span>
+    </h1>
+    <p>
+      Estas condiciones describen el uso de la app Android Conviene y de esta
+      web.
+    </p>
+    <LegalNotice />
+    <h2>Qué ofrece Conviene</h2>
+    <p>
+      Conviene proporciona herramientas para evaluar ofertas de viaje,
+      configurar costos y mínimos, registrar jornadas y consultar finanzas. Las
+      evaluaciones son estimaciones sujetas a los datos disponibles y a la
+      configuración del usuario; no garantizan ingresos, ganancias ni resultados
+      concretos.
+    </p>
+    <h2>Cuenta, permisos y uso responsable</h2>
+    <p>
+      El acceso requiere una cuenta y las funciones correspondientes pueden
+      requerir Premium y permisos de Android. Conserva tus credenciales de forma
+      segura. Tú decides si aceptas o rechazas viajes en la plataforma. Conviene
+      no pulsa botones de otras apps ni sustituye tu atención a las condiciones
+      del tránsito. Configura y consulta el teléfono en condiciones seguras, con
+      el vehículo detenido.
+    </p>
+    <p>
+      La compatibilidad depende del país, plataforma, servicio, formato de
+      oferta, dispositivo y versión. Una actualización de terceros puede afectar
+      la lectura. No deben inventarse datos ausentes ni interpretarse las
+      estimaciones como una promesa de rentabilidad.
+    </p>
+    <h2>Planes y precio</h2>
+    <p>
+      Premium ofrece planes mensual y anual mediante Google Play. El precio en
+      tu moneda, los impuestos que correspondan, el periodo y las condiciones se
+      muestran antes de confirmar la compra. Las pruebas gratuitas u ofertas,
+      cuando existan, están sujetas a la elegibilidad que confirme Google Play;
+      no se garantizan para todas las cuentas.
+    </p>
+    <h2>Renovación, cancelación y reembolsos</h2>
+    <p>
+      La suscripción se renueva automáticamente conforme a las condiciones
+      mostradas por Google Play hasta que canceles la renovación. Una prueba
+      gratuita puede convertirse en una suscripción de pago al finalizar si no
+      se cancela según sus condiciones. Administra tu suscripción en Google Play
+      → Pagos y suscripciones → Suscripciones.
+    </p>
+    <p>
+      Cancelar la renovación normalmente conserva el acceso hasta la vigencia
+      confirmada, salvo cambios aplicables como un reembolso o revocación.
+      Desinstalar la app o eliminar la cuenta no cancela automáticamente la
+      suscripción. Los reembolsos se solicitan mediante los canales de Google
+      Play, sin perjuicio de los derechos que otorgue la legislación aplicable.
+    </p>
+    <a
+      class="button"
+      href="https://play.google.com/store/account/subscriptions?sku=conviene_premium&amp;package=com.fadetechs.conviene"
+    >
+      Administrar mi suscripción ↗
+    </a>
+    <h2>Otros accesos concedidos a la cuenta</h2>
+    <p>
+      Si el equipo comercial registra una venta o concede días de acceso, su
+      vigencia es independiente de una suscripción Google Play. No se añaden
+      automáticamente esos días al vencimiento de Play ni se crea una compra en
+      la tienda. Las condiciones del movimiento y cualquier aclaración se
+      atienden mediante el canal de soporte.
+    </p>
+    <h2>Conexión y disponibilidad</h2>
+    <p>
+      Las compras, la autenticación y los servicios en línea requieren conexión.
+      Después de una verificación, el acceso sin conexión está limitado a un
+      máximo de 24 horas y nunca supera su vencimiento. El historial sigue
+      disponible al vencer el acceso; las funciones de análisis o registro
+      pueden quedar limitadas.
+    </p>
+    <h2>Privacidad, datos y eliminación</h2>
+    <p>
+      El tratamiento de datos se explica en la{" "}
+      <a href="/privacidad-app/">política de privacidad de la app</a> y en la{" "}
+      <a href="/privacidad/">política de privacidad web</a>. La contribución
+      estadística es opcional. Puedes iniciar una{" "}
+      <a href="/eliminar-cuenta/">solicitud de eliminación de cuenta y datos</a>{" "}
+      sin tener instalada la app.
+    </p>
+    <h2>Contacto y cambios</h2>
+    <p>
+      Publicaremos las modificaciones de estas condiciones en esta página y
+      comunicaremos los cambios relevantes cuando corresponda. Estas condiciones
+      no limitan derechos irrenunciables que reconozca la legislación aplicable.
+    </p>
+    {config.supportEmail && (
+      <p>
+        Para soporte y aclaraciones:{" "}
+        <a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>.
+      </p>
+    )}
+  </main>
+</Layout>

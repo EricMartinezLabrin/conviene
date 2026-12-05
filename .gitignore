@@ -18,3 +18,9 @@ admin/dist/
 .clerk/
 */node_modules/*
 .pnpm-store/*
+.npm-cache/
+landing/dist/
+landing/.astro/
+landing/playwright-report/
+landing/test-results/
+landing/.test-dist/
