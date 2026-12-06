@@ -112,6 +112,7 @@ fun main() {
     val host=settings.value("HOST") ?: "0.0.0.0"
     val packageName = "com.fadetechs.conviene"
     // Validate external configuration before opening pools or initializing persistent tables.
+    val appRelease = configuredAppRelease(settings)
     val auth = if(billingEnabled) PubSubAuth(env("PUBSUB_AUDIENCE"),env("PUBSUB_SERVICE_ACCOUNT")) else null
     val play = if(billingEnabled) GooglePlay(packageName,settings.value("GOOGLE_APPLICATION_CREDENTIALS")) else null
     val clerk = if(marketEnabled) MarketAuth(env("CLERK_ISSUER"),settings.value("CLERK_AUDIENCE"),envSet("CLERK_AUTHORIZED_PARTIES"),envSet("CLERK_ADMIN_SUBJECTS"),envSet("CLERK_VIEWER_SUBJECTS")) else null
@@ -121,6 +122,7 @@ fun main() {
     val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
     val server = embeddedServer(Netty, port = port, host = host) {
         subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled)
+        appUpdateApi(appRelease)
         if(market!=null && clerk!=null) {
             val commerce = CommerceStore(market)
             marketApi(market,clerk::authenticate,envSet("ADMIN_ORIGINS"),commerce)

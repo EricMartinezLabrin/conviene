@@ -1,5 +1,7 @@
 # Conviene
 
+APK de venta directa y avisos de actualización: [compilación, firma y publicación](docs/APK_DISTRIBUCION_DIRECTA.md). La variante `direct` no es depurable, no habilita acceso de desarrollo y verifica los días concedidos desde el administrador.
+
 ## Landing pública
 
 La landing comercial en Astro está en [`landing/`](landing/README.md), separada del panel administrativo. Incluye descarga configurable de Google Play/APK, planes que conducen a la compra dentro de la app, imágenes propias, capturas de producto y Google Analytics/Meta Pixel con consentimiento independiente. Consulta su README para ejecutar, configurar las rutas finales y desplegar en Dokploy. Sin URLs configuradas muestra el lanzamiento pendiente.

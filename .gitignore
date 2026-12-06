@@ -1,4 +1,5 @@
 .gradle/
+.gradle-user-home/
 .kotlin/
 **/build/
 local.properties
@@ -27,3 +28,4 @@ landing/.astro/
 landing/playwright-report/
 landing/test-results/
 landing/.test-dist/
+landing/public/descargas/*.apk

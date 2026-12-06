@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.ui.auth.AuthView
+import com.clerk.api.Clerk
 import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.auth.AccountSession
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,8 @@ import kotlinx.coroutines.launch
     val account by session.account.collectAsStateWithLifecycle()
     val pending by session.pendingAccount.collectAsStateWithLifecycle()
     val error by session.error.collectAsStateWithLifecycle()
+    val clerkReady by Clerk.isInitialized.collectAsStateWithLifecycle()
+    val initializationError by Clerk.initializationError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var binding by remember(pending) { mutableStateOf(false) }
 
@@ -58,7 +61,9 @@ import kotlinx.coroutines.launch
                 Text("Conviene", style = MaterialTheme.typography.headlineLarge)
                 Text("Esta instalación necesita configurar el acceso a cuentas antes del primer inicio de sesión. Tus datos anteriores se conservan.")
             }
-            else -> AuthView()
+            else -> AccountSignInGate(clerkReady, initializationError != null, { Clerk.reinitialize() }) {
+                AuthView(Modifier.fillMaxSize())
+            }
         }
         error?.let {
             AlertDialog(
@@ -67,6 +72,27 @@ import kotlinx.coroutines.launch
                 text = { Text(it) },
                 confirmButton = { TextButton({ session.error.value = null }) { Text("Entendido") } }
             )
+        }
+    }
+}
+
+/** AuthView reads the loaded instance settings; never compose it before Clerk is ready. */
+@Composable internal fun AccountSignInGate(ready: Boolean, failed: Boolean, onRetry: () -> Unit,
+    authContent: @Composable () -> Unit) {
+    if (ready) {
+        authContent()
+    } else {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text("Conviene", style = MaterialTheme.typography.headlineLarge)
+                if (failed) {
+                    Text("No se pudo preparar el inicio de sesión. Comprueba tu conexión y vuelve a intentar.")
+                    OutlinedButton(onClick = onRetry) { Text("Reintentar acceso") }
+                } else {
+                    CircularProgressIndicator(color = AppColors.green)
+                    Text("Preparando el inicio de sesión…")
+                }
+            }
         }
     }
 }

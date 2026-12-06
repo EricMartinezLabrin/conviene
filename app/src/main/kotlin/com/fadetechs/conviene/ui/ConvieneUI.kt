@@ -453,8 +453,9 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso de mi cuenta")}
         if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
         if(!BuildConfig.PLAY_BILLING_ENABLED) {
-            Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";else->"Estado: activa el acceso de desarrollo"})
-            Text("Google Play deshabilitado · Sin compras")
+            Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";BuildConfig.DEBUG && entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";BuildConfig.DEBUG->"Estado: activa el acceso de desarrollo";else->"Estado: sin acceso activo. Solicita la activación de tu cuenta."})
+            Text(if(BuildConfig.DEBUG) "Google Play deshabilitado · Sin compras" else "Tu acceso se verifica con el servidor de Conviene.")
+            Text("Acceso sin conexión: hasta 24 h desde la última verificación, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
             Text("Estadísticas: activación opcional en Cuenta y estadísticas.")
             PrivacyPolicyLink(vm)
             return@Page

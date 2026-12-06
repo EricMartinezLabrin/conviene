@@ -3,6 +3,8 @@ package com.fadetechs.conviene.ui
 import android.app.Application
 import android.content.*
 import android.provider.Settings
+import android.os.SystemClock
+import com.fadetechs.conviene.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fadetechs.conviene.billing.Subscriptions
@@ -16,7 +18,25 @@ import javax.inject.Inject
 
 @HiltViewModel class AppViewModel @Inject constructor(application: Application, val prefs: Preferences, val repository: LedgerRepository,
     val radar: Radar, val subscriptions: Subscriptions, val accountSession:com.fadetechs.conviene.auth.AccountSession,
-    val marketContribution:MarketContribution,private val marketClient:MarketClient) : AndroidViewModel(application) {
+    val marketContribution:MarketContribution,private val marketClient:MarketClient,private val appUpdateClient:AppUpdateClient) : AndroidViewModel(application) {
+    val availableUpdate = MutableStateFlow<AppRelease?>(null)
+    private var updateJob: Job? = null
+    private var lastUpdateAttempt: Long? = null
+    private val dismissedUpdates = mutableSetOf<Int>()
+    fun dismissUpdate() { availableUpdate.value?.let { dismissedUpdates += it.versionCode }; availableUpdate.value = null }
+    fun checkAppUpdate() {
+        if (!BuildConfig.DIRECT_DISTRIBUTION || updateJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastUpdateAttempt?.let { now - it < 30 * 60_000L } == true) return
+        lastUpdateAttempt = now
+        updateJob = viewModelScope.launch {
+            try {
+                appUpdateClient.latest()?.takeIf { it.newerThan(BuildConfig.VERSION_CODE) && it.versionCode !in dismissedUpdates }
+                    ?.let { availableUpdate.value = it }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* An unavailable update service must not block paid access or login. */ }
+        }
+    }
     val config = prefs.config.stateIn(viewModelScope, SharingStarted.Eagerly, DriverConfig())
     val entitlement = prefs.entitlement.stateIn(viewModelScope, SharingStarted.Eagerly, Entitlement())
     val ledger = combine(repository.ledger,prefs.owner) {value,owner->if(value.owner==owner)value else Ledger(owner=owner)}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ledger())
@@ -65,7 +85,10 @@ import javax.inject.Inject
         val owner=accountSession.account.value?.let(::accountOwner) ?: "legacy"
         return viewModelScope.launch(OwnerScope(owner)) {
         try {
-            if (paid) require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa una prueba o suscripción y verifica tu acceso" }
+            if (paid) require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) {
+                if (BuildConfig.DIRECT_DISTRIBUTION) "Solicita la activación de tu cuenta y pulsa Actualizar acceso de mi cuenta en Premium."
+                else "Activa una prueba o suscripción y verifica tu acceso"
+            }
             require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
             require(prefs.owner.first()==owner){"La cuenta cambió; vuelve a abrir la operación"}
             block()

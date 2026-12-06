@@ -29,12 +29,13 @@ android {
         applicationId = "com.fadetechs.conviene"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("2").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.1")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${clerkKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("boolean", "DIRECT_DISTRIBUTION", "false")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -43,6 +44,13 @@ android {
         release {
             isMinifyEnabled = false
             buildConfigField("boolean", "PLAY_BILLING_ENABLED", "true")
+        }
+        create("direct") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
+            buildConfigField("boolean", "DIRECT_DISTRIBUTION", "true")
         }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -61,7 +69,7 @@ val checkReleaseConfiguration by tasks.registering {
         check(clerkKey.startsWith("pk_live_")) { "Release requires -PclerkPublishableKey=pk_live_..." }
     }
 }
-tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseConfiguration) }
+tasks.configureEach { if (name in setOf("preReleaseBuild", "preDirectBuild")) dependsOn(checkReleaseConfiguration) }
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation(project(":core"))

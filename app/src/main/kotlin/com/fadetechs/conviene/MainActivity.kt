@@ -42,6 +42,12 @@ import androidx.core.view.WindowCompat
             val consentScope = rememberCoroutineScope()
             val appearance by model.prefs.appearance.collectAsStateWithLifecycle(initialValue="SYSTEM")
             ConvieneTheme(appearance) {
+                val update by model.availableUpdate.collectAsStateWithLifecycle()
+                update?.let { release -> AppUpdateDialog(release, onDismiss = model::dismissUpdate, onDownload = {
+                    model.dismissUpdate()
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl))) }
+                        .onFailure { model.error.value = "No se pudo abrir la descarga. Intenta desde conviene.fadetechs.com." }
+                }) }
                 val lightSystemBars=MaterialTheme.colorScheme.background.luminance()>.5f
                 SideEffect {
                     WindowCompat.getInsetsController(window,window.decorView).apply {
@@ -88,6 +94,6 @@ import androidx.core.view.WindowCompat
             }
         }
     }
-    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess() }
+    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess(); model.checkAppUpdate() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); model.editTripId.value = intent.getStringExtra("edit_trip") }
 }
