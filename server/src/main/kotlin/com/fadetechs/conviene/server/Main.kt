@@ -123,6 +123,7 @@ fun main() {
     val server = embeddedServer(Netty, port = port, host = host) {
         subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled)
         appUpdateApi(appRelease)
+        playCatalogApi(play?.let { PlayCatalog(it::catalogRequest) }, clerk?.let { it::authenticate })
         if(market!=null && clerk!=null) {
             val commerce = CommerceStore(market)
             marketApi(market,clerk::authenticate,envSet("ADMIN_ORIGINS"),commerce)

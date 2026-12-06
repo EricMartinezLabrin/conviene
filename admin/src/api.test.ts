@@ -27,6 +27,7 @@ test("dashboard navigation preserves role scopes and hides global data from comm
     pagesFor({ subject: "user_test", role, country: "MX" }).map((p) => p.id);
   assert.equal(pages("SUPERADMIN")[0], "market");
   assert.ok(pages("SUPERADMIN").includes("audit"));
+  assert.ok(pages("SUPERADMIN").includes("play-prices"));
   assert.ok(pages("LEADER").includes("country"));
   assert.ok(pages("LEADER").includes("team"));
   for (const role of ["LEADER", "SELLER"] as const)
@@ -36,6 +37,7 @@ test("dashboard navigation preserves role scopes and hides global data from comm
       "policy",
       "regions",
       "audit",
+      "play-prices",
     ])
       assert.ok(!pages(role).includes(globalPage));
   assert.ok(!pages("SELLER").includes("team"));

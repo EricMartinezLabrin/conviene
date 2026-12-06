@@ -28,6 +28,7 @@ fun Application.marketApi(store: MarketStore, authenticate: (String?) -> MarketP
     if(origins.isNotEmpty()) install(CORS) {
         origins.forEach { origin -> val uri=java.net.URI(origin); require(uri.scheme in setOf("http","https") && uri.host!=null); allowHost(uri.authority,schemes=listOf(uri.scheme)) }
         allowHeader(HttpHeaders.Authorization); allowHeader(HttpHeaders.ContentType)
+        // Public catalog GETs are anonymous; the landing needs its own origin in ADMIN_ORIGINS.
         allowMethod(HttpMethod.Post); allowMethod(HttpMethod.Put); allowMethod(HttpMethod.Delete)
     }
     val reads=RateLimit(); val writes=RateLimit()

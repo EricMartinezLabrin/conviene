@@ -327,6 +327,14 @@ const faqs = [
         </p>
       </div>
       <div class="plan-stack">
+        <div data-play-catalog data-api={config.apiBaseUrl}>
+          <label for="price-country">Precios base para</label>{" "}
+          <select id="price-country" name="price-country">
+            <option value="MX">México · MXN</option>
+            <option value="CL">Chile · CLP</option>
+          </select>
+          <p class="caption">Referencia para nuevas contrataciones. Google Play confirma el importe y las ofertas según tu cuenta.</p>
+        </div>
         {[
           {
             name: "Mensual",
@@ -348,7 +356,7 @@ const faqs = [
             </div>
             <h3>{plan.period}</h3>
             <p>{plan.text}</p>
-            <p class="plan-price">Precio y moneda en Google Play</p>
+            <p class="plan-price" data-play-price={plan.id} aria-live="polite">Precio y moneda en Google Play</p>
             {config.playUrl ? (
               <a
                 class="button accent"
@@ -501,6 +509,7 @@ const faqs = [
     </section>
   </main>
   <script>
+    import "../scripts/prices";
     const buttons =
       document.querySelectorAll<HTMLButtonElement>("[data-screen]");
     buttons.forEach((button) =>

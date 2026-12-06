@@ -62,6 +62,7 @@ export function readConfig(env) {
   const localPage = (path) => (siteUrl ? new URL(path, siteUrl).href : path);
   return {
     siteUrl,
+    apiBaseUrl: https("PUBLIC_API_BASE_URL") || "https://conviene-server.fadetechs.com/",
     playUrl,
     apkUrl: https("PUBLIC_APK_URL"),
     appPrivacyUrl:

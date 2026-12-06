@@ -636,6 +636,16 @@ input:focus-visible {
   color: var(--muted);
   margin-top: 12px;
 }
+#price-country {
+  background: var(--color-off-black, #191919);
+  color: var(--color-surface-cream, #fffce1);
+  border: 1px solid #42433d;
+  border-radius: 100px;
+  font: inherit;
+  padding: 12px 20px;
+  max-width: 100%;
+}
+
 .plan .plan-price {
   color: var(--cream);
   margin: 24px 0 16px;

@@ -98,6 +98,7 @@ export function pagesFor(actor: Actor): Page[] {
     ...(actor.role === "SUPERADMIN"
       ? [
           ...marketPages,
+          { id: "play-prices", label: "Precios y suscripciones", group: "Tu operación", icon: "wallet", tone: "green" },
           {
             id: "audit",
             label: "Auditoría comercial",

@@ -22,6 +22,7 @@ import {
 } from "@mui/material";
 import { makeApi, type Stats } from "./api";
 import { Trend } from "./Analysis";
+import { PlayPrices } from "./PlayPrices";
 import {
   DashboardShell,
   EmptyState,
@@ -515,6 +516,7 @@ function CommercePanel({
       scope={scope}
       account={<UserButton />}
     >
+      {page === "play-prices" && actor.role === "SUPERADMIN" && <PlayPrices api={api} />}
       {(page === "overview" || page === "sales") && (
         <PageHeading
           eyebrow={

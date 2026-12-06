@@ -43,6 +43,13 @@ class GooglePlay(private val packageName: String, credentialsFile: String? = nul
             .header("Authorization", "Bearer ${credentials.accessToken.tokenValue}")
             .header("Content-Type", "application/json")
     }
+    internal suspend fun catalogRequest(method: String, suffix: String, body: JsonObject? = null): JsonObject = withContext(Dispatchers.IO) {
+        val base = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${path(packageName)}"
+        val response = client.send(request(base + suffix).method(method,
+            body?.let { HttpRequest.BodyPublishers.ofString(it.toString()) } ?: HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString())
+        if (response.statusCode() !in 200..299) throw MarketFailure(503, "PLAY_CATALOG_UNAVAILABLE")
+        json.parseToJsonElement(response.body()).jsonObject
+    }
     suspend fun verify(token: String): VerifiedPurchase = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         val base = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${path(packageName)}"
