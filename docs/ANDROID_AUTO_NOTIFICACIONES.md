@@ -2,17 +2,19 @@
 
 ## Dependencias y alcance
 
-El proyecto ya resolvía `androidx.core:core:1.16.0` transitivamente. Se declara `androidx.core:core-ktx:1.16.0` directamente porque ahora la integración depende explícitamente de sus APIs. No se añade Car App Library, `CarAppService`, launcher ni otra aplicación.
+Se usan `androidx.core:core-ktx:1.16.0` y `androidx.car.app:app:1.7.0`. Car App Library aporta `CarConnection`, `CarAppExtender` y `CarNotificationManager`: detecta la proyección y permite separar la importancia del aviso del auto y del teléfono. No se añade `CarAppService`, launcher ni otra aplicación.
 
-Los avisos están disponibles en **debug y release**, desactivados por defecto y guardados por cuenta. La aceptación experimental de DiDi sigue siendo exclusiva de debug. Emite notificaciones `NotificationCompat.MessagingStyle` del bot identificado como **Asistente Conviene**, con veredicto, plataforma, pago ofrecido, km totales, pago/km y, cuando existe, duración total y pago/hora. No incluye datos de pasajeros. Las imágenes y nodos de accesibilidad siguen procesándose localmente.
+Los avisos están disponibles en **debug y release**, desactivados por defecto y guardados por cuenta. La aceptación experimental de DiDi sigue siendo exclusiva de debug. Emite notificaciones `NotificationCompat.MessagingStyle` del bot identificado como **Asistente Conviene**, con el veredicto como título y solo pago ofrecido, pago/km, pago/hora y kilómetros totales como contenido. Los datos ausentes aparecen como «Sin datos» y las simulaciones conservan «PRUEBA». No incluye datos de pasajeros. Las imágenes y nodos de accesibilidad siguen procesándose localmente.
+
+Mientras `CarConnection` informa proyección, el teléfono usa el canal nuevo `offer_phone_in_car_v1` de importancia baja, sin ventana emergente. La extensión del auto mantiene importancia alta. Al desconectar se recupera el canal anterior, sin regenerar tokens, renovar el vencimiento ni duplicar ofertas. Los sonidos del semáforo y las tarjetas de colores siguen siendo independientes. La tipografía y la presentación final en el vehículo las controla Android Auto.
 
 La integración declara soporte de notificaciones para que Android Auto pueda consumir el formato de mensajería. **No garantiza que el host acepte estos avisos ni constituye una integración aprobada para producción.** Android Auto decide la tarjeta, su ubicación, qué texto muestra y las acciones. En release solo se ofrecen lectura y cierre. Solo en debug existe el botón directo en el teléfono y la solicitud por voz «aceptar viaje». Las respuestas «leído», «leido» u «ok» solo cierran el aviso. Abrir o marcar como leído nunca acepta un viaje.
 
 ## Archivos y Manifest
 
-- `service/OfferNotifications.kt`: canal nuevo de importancia alta, notificaciones por oferta, acciones y `OfferActionReceiver`. No cambia el canal bajo del servicio de radar. El canal no añade otro sonido: se conservan los tres tonos del semáforo.
+- `service/OfferNotifications.kt`: canal alto existente y canal bajo del teléfono durante proyección, extensión del auto, notificaciones por oferta, acciones y `OfferActionReceiver`. No cambia el canal bajo del servicio de radar. Los canales no añaden otro sonido: se conservan los tres tonos del semáforo.
 - `service/OfferActionTicket.kt`: token aleatorio en memoria, cuenta, oferta exacta, vencimiento y consumo único. El proceso no conserva acciones tras reiniciarse.
-- `RadarService`: observa las evaluaciones existentes y retira los avisos al desaparecer las ofertas, desactivar la opción, cambiar de cuenta o detenerse.
+- `RadarService`: observa evaluaciones y conexión al auto, libera el observador al detenerse y retira los avisos al desaparecer las ofertas, desactivar la opción, cambiar de cuenta o detenerse.
 - `OfferAccessibilityService`: recibe únicamente solicitudes explícitas mediante el helper compartido y verifica nuevamente la pantalla antes de `ACTION_CLICK`.
 
 En `app/src/main/AndroidManifest.xml`, dentro de `<application>`:
@@ -44,9 +46,9 @@ Si no hay nodos suficientes y solo se puede leer por OCR, se informa del fallo. 
 
 1. Publicar e instalar la actualización que contiene esta corrección. La versión 1.0.2 anterior no publica estos avisos en release.
 2. En Conviene → Radar, activar **Avisos Android Auto**. La opción permanece apagada hasta que el usuario la activa.
-3. En Radar → Permisos, permitir notificaciones. En Ajustes de Android → Apps → Conviene → Notificaciones, habilitar **Ofertas de viaje · Android Auto**.
+3. En Radar → Permisos, permitir notificaciones. En Ajustes de Android → Apps → Conviene → Notificaciones, habilitar **Ofertas de viaje · Android Auto** y **Ofertas en el teléfono · auto conectado**. El segundo canal aparece al publicar el primer aviso con esta versión.
 4. En los ajustes de Android Auto, permitir notificaciones de mensajes y comprobar su acceso a las notificaciones del teléfono.
-5. Con el auto estacionado, conectar el teléfono, iniciar el radar y usar **Simular oferta**. Verificar primero el aviso del Asistente Conviene en el teléfono y después en el auto.
+5. Con el auto estacionado, conectar el teléfono, iniciar el radar y usar **Simular oferta**. Comprobar simultáneamente que no aparece ventana emergente en el teléfono, que el aviso está al abrir su barra y que el auto sigue mostrando el aviso con veredicto y cuatro métricas. Desconectar y reconectar con una oferta vigente: no debe duplicarse ni prolongar su vencimiento.
 6. En release solo se ofrecen lectura y cierre; no hay botón ni respuesta por voz para aceptar viajes. Una respuesta «aceptar viaje» no ejecuta toques.
 
 La compilación local y la declaración de metadatos no demuestran que Android Auto acepte la presentación de estas notificaciones ni sustituyen la revisión de Google Play. Falta validar en el host del vehículo.
@@ -78,4 +80,15 @@ Fuente oficial: https://developer.android.com/training/cars/testing#allow-unknow
 
 Las pruebas JVM cubren formato, tokens y comandos. Compilar o ejecutar lint no demuestra recepción en Android Auto ni aceptación de un viaje real. La elegibilidad de esta experiencia para Google Play queda sin validar.
 
-Referencia: https://developer.android.com/training/cars/communication/notification-messaging
+## Tarjeta compacta y protección del rechazo
+
+La tarjeta grande prioriza pago ofrecido y kilómetros totales, seguidos por pago/km y pago/hora. El desglose, la ganancia neta y los motivos se consultan en **Detalle**.
+
+Para ofertas reales «No conviene», la posición se comprueba antes de mostrar, al cambiar la geometría, al abrir el detalle y al arrastrar. Se protegen las tarjetas originales y los controles de cierre/rechazo reconocidos, incluidos sus límites táctiles cuando accesibilidad los proporciona, con un margen de 24 dp. Si no cabe la tarjeta completa se intenta un veredicto mínimo. Si tampoco cabe, no se reconoce el rechazo o la geometría supera dos segundos, la tarjeta se oculta y deja de interceptar toques. Las nuevas lecturas permiten recuperarla. Esta geometría es temporal y local; no forma parte de los registros financieros ni de las contribuciones al servidor.
+
+`OverlayPlacementTest`, `OfferActionTicketTest` y `OfferPresentationTest` cubren geometría sintética, contenido y publicación nativa en emulador. La prueba del canal bajo del teléfono y la extensión alta del auto no sustituye la recepción en un host real de Android Auto.
+
+Referencias:
+
+- https://developer.android.com/training/cars/communication/notification-messaging
+- https://developer.android.com/reference/androidx/car/app/notification/CarAppExtender.Builder#setImportance(int)

@@ -23,12 +23,9 @@ internal fun offerNotificationText(value: Evaluation): String {
     fun quantity(number: Double?) = number?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "Sin datos"
     return buildString {
         append("Pago: ${amount(value.offer.fare)} ${value.offer.country.currency}")
-        append(" · ${quantity(value.offer.totalKm)} km")
         append(" · ${amount(value.offeredPerKm)}/km")
-        if (value.offer.totalMinutes != null) {
-            append(" · ${quantity(value.offer.totalMinutes)} min · ${amount(value.offeredPerHour)}/h")
-        } else append(" · Tiempo no disponible")
-        value.reasons.forEach { append(" · ${it.description}") }
+        append(" · ${amount(value.offeredPerHour)}/h")
+        append(" · ${quantity(value.offer.totalKm)} km")
     }
 }
 

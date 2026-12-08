@@ -5,6 +5,8 @@ import android.content.*
 import android.os.*
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.Observer
 import com.fadetechs.conviene.MainActivity
 import com.fadetechs.conviene.R
 import com.fadetechs.conviene.core.*
@@ -16,6 +18,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<ScreenBounds>, val observedAt: Long, val revision: Long)
 
 @Singleton class Radar @Inject constructor(private val prefs: Preferences, private val ledger: LedgerRepository) {
     val active = MutableStateFlow(false)
@@ -38,6 +42,7 @@ import javax.inject.Singleton
         if(accepted) message.value = "Iniciando radar…"
     }
     val overlayBounds = MutableStateFlow<List<ScreenBounds>>(emptyList())
+    val overlaySafety = MutableStateFlow<OverlaySafety?>(null)
     var overlayStableUntil = 0L
         internal set
     private val tracker = ScreenOfferTracker()
@@ -60,6 +65,8 @@ import javax.inject.Singleton
         if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
         val detected = parser.parseOffers(platform, config.country, nodes)
         val now = SystemClock.elapsedRealtime()
+        // Refresh geometry even when the offer price/verdict has not changed or OCR is redundant.
+        overlaySafety.value = OverlaySafety(rejectionControlBounds(nodes), detected.mapNotNull { it.cardBounds }, now, revision)
         if(platform == Platform.UBER && detected.isEmpty() && parser.isUberIdleScreen(nodes)) {
             // A confirmed return to the idle map supersedes the display hold and in-flight offer OCR.
             screenChanged(); tracker.clear(); evaluations.value = emptyList(); lastValidAt = 0L
@@ -123,6 +130,7 @@ import javax.inject.Singleton
     }
     fun screenChanged() {
         screenRevision++
+        overlaySafety.value = null
         lastCompleteAccessibilityAt = 0L
         lastOcrAt = 0L
         if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
@@ -155,17 +163,26 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     private var startJob: Job? = null
     private var observing = false
     private var latestStartId = 0
+    private val carConnected = MutableStateFlow<Boolean?>(null)
+    private lateinit var carConnection: CarConnection
+    private val connectionObserver = Observer<Int> { carConnected.value = it == CarConnection.CONNECTION_TYPE_PROJECTION }
     override fun onCreate() {
         super.onCreate()
         // Android requires foreground promotion immediately, before async validation completes.
         startForeground(NOTIFICATION_ID, notification(this, "radar", "Conviene: iniciando", RadarService::class.java))
+        carConnection = CarConnection(this)
+        carConnection.type.observeForever(connectionObserver)
     }
     private fun observeSession() {
         if(observing) return
         observing = true
         scope.launch {
-            combine(radar.evaluations, prefs.owner, prefs.offerCarAlerts) { values, owner, enabled -> Triple(values, owner, enabled) }
-                .collect { (values, owner, enabled) -> offerNotifications.update(values.map { it.evaluation }, owner, enabled) }
+            combine(radar.evaluations, prefs.owner, prefs.offerCarAlerts, carConnected) { values, owner, enabled, connected ->
+                // Wait for the initial asynchronous query instead of briefly alerting the phone
+                // as disconnected when the driver has already connected Android Auto.
+                if (connected != null) offerNotifications.update(values.map { it.evaluation }, owner, enabled, connected)
+                else if (!enabled || owner == "legacy") offerNotifications.clear()
+            }.collect()
         }
         scope.launch {
             combine(radar.evaluations, prefs.offerSounds) { values, enabled -> values to enabled }
@@ -211,6 +228,16 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                 }
             } else overlay.hide()
         } }
+        // Geometry updates must not restart the offer's display timeout or recreate its actions.
+        scope.launch {
+            radar.overlaySafety.collectLatest { safety ->
+                overlay.expireSafety()
+                if (safety != null) {
+                    delay(2_001)
+                    overlay.expireSafety()
+                }
+            }
+        }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
@@ -251,6 +278,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         if(stopSelfResult(latestStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
     override fun onDestroy() {
+        carConnection.type.removeObserver(connectionObserver)
         offerNotifications.clear()
         sounds.stop()
         val reason = if(radar.active.value || radar.starting.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value

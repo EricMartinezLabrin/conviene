@@ -23,12 +23,14 @@ import javax.inject.Singleton
     private val views = mutableListOf<android.view.View>()
     private data class Badge(var value: Evaluation, var card: ScreenBounds, val box: LinearLayout, val params: WindowManager.LayoutParams, var moved: Boolean = false)
     private val badges = mutableMapOf<String, Badge>()
+    private data class Guard(val value: Evaluation, val params: WindowManager.LayoutParams, var minimal: Boolean = false)
+    private val guards = mutableMapOf<View, Guard>()
     private var detail: Evaluation? = null
     private var dragging = false
     private var stableMillis = 12_000L
     val captureReady get() = !dragging && android.os.SystemClock.elapsedRealtime() >= radar.overlayStableUntil
     private fun holdStill() {
-        if(views.isNotEmpty()) radar.overlayStableUntil = if(dragging) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime() + stableMillis
+        if(views.any { it.visibility == View.VISIBLE }) radar.overlayStableUntil = if(dragging) Long.MAX_VALUE else android.os.SystemClock.elapsedRealtime() + stableMillis
     }
     private var captureHidden = false
     private val captureVisibility = Mutex()
@@ -42,12 +44,12 @@ import javax.inject.Singleton
             capture()
         } finally {
             captureHidden = false
-            views.forEach { it.visibility = View.VISIBLE }
+            views.forEach { it.visibility = View.VISIBLE; protect(it) }
             holdStill()
         }
     }
     fun hide() {
-        views.toList().forEach { runCatching { wm.removeView(it) } }; views.clear(); badges.clear(); detail = null
+        views.toList().forEach { runCatching { wm.removeView(it) } }; views.clear(); badges.clear(); guards.clear(); detail = null
         dragging = false; radar.overlayStableUntil = 0L; radar.overlayBounds.value = emptyList()
     }
     private fun dismiss(id: String) {
@@ -55,25 +57,94 @@ import javax.inject.Singleton
         if(detail?.offer?.id == id) hide()
         else {
             badges.remove(id)?.box?.let { box ->
-                runCatching { wm.removeView(box) }; views.remove(box)
+                runCatching { wm.removeView(box) }; views.remove(box); guards.remove(box)
             }
             updateBounds()
             if(views.isEmpty()) radar.overlayStableUntil = 0L
         }
     }
     private fun updateBounds() {
-        radar.overlayBounds.value = views.filter { it.isAttachedToWindow && it.width > 0 && it.height > 0 }.map { current ->
+        radar.overlayBounds.value = views.filter { it.isAttachedToWindow && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }.map { current ->
             val position = IntArray(2); current.getLocationOnScreen(position)
             ScreenBounds(position[0], position[1], position[0] + current.width, position[1] + current.height)
         }
     }
-    private fun attach(view: android.view.View, params: WindowManager.LayoutParams) {
+    private fun guarded(value: Evaluation) = value.level == Level.LOW && !value.offer.simulated
+    private fun usableScreen(): ScreenBounds {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val window = wm.currentWindowMetrics
+            val inset = window.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            return ScreenBounds(window.bounds.left + inset.left, window.bounds.top + inset.top,
+                window.bounds.right - inset.right, window.bounds.bottom - inset.bottom)
+        }
+        val metrics = realScreenMetrics(context)
+        fun bar(name: String): Int {
+            val id = context.resources.getIdentifier(name, "dimen", "android")
+            return if (id == 0) 0 else context.resources.getDimensionPixelSize(id)
+        }
+        return ScreenBounds(0, bar("status_bar_height"), metrics.widthPixels, metrics.heightPixels - bar("navigation_bar_height"))
+    }
+    /** Rechecked before attach, resize, drag and every geometry update; unknown/stale evidence hides it. */
+    private fun protect(view: View): Boolean {
+        val guard = guards[view] ?: return true
+        fun hideUnsafe(): Boolean {
+            val oldFlags = guard.params.flags
+            guard.params.flags = oldFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            view.visibility = View.INVISIBLE
+            if (view.isAttachedToWindow && oldFlags != guard.params.flags) runCatching { wm.updateViewLayout(view, guard.params) }
+            return false
+        }
+        val safety = radar.overlaySafety.value
+        if (safety == null || safety.revision != radar.screenRevision || safety.controls.isEmpty() ||
+            android.os.SystemClock.elapsedRealtime() - safety.observedAt !in 0..2_000) {
+            return hideUnsafe()
+        }
+        val params = guard.params
+        val margin = (24 * context.resources.displayMetrics.density).toInt()
+        fun placement(): ScreenBounds? {
+            view.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            return safeOverlayBounds(usableScreen(), params.width, view.measuredHeight,
+                ScreenBounds(params.x, params.y, params.x + params.width, params.y + view.measuredHeight),
+                safety.controls + safety.cards, margin)
+        }
+        var bounds = placement()
+        var minimized = false
+        if (bounds == null && !guard.minimal && view is LinearLayout) {
+            guard.minimal = true
+            minimized = true
+            params.width = minOf(params.width, (180 * context.resources.displayMetrics.density).toInt())
+            view.removeAllViews()
+            view.addView(TextView(context).apply {
+                text = guard.value.level.label(); textSize = 20f; setTextColor(foreground(guard.value.level))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                contentDescription = "No conviene; toca para abrir el detalle"
+            })
+            view.setOnClickListener { scope.launch { showDetail(guard.value) } }
+            bounds = placement()
+        }
+        if (bounds == null) return hideUnsafe()
+        val changed = minimized || params.x != bounds.left || params.y != bounds.top || params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        params.x = bounds.left; params.y = bounds.top
+        view.visibility = if(captureHidden) View.INVISIBLE else View.VISIBLE
+        if(view.isAttachedToWindow && changed) runCatching { wm.updateViewLayout(view, params) }
+        return true
+    }
+    fun expireSafety() {
+        guards.keys.toList().forEach { protect(it) }
+        if(views.none { it.visibility == View.VISIBLE } && !dragging) radar.overlayStableUntil = 0L
+        updateBounds()
+    }
+    private fun attach(view: android.view.View, params: WindowManager.LayoutParams, value: Evaluation) {
+        if(guarded(value)) { guards[view] = Guard(value, params); protect(view) }
         if(captureHidden) view.visibility = View.INVISIBLE
-        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateBounds() }
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> protect(view); updateBounds() }
         wm.addView(view, params); views += view; view.post { updateBounds() }
     }
     suspend fun show(values: List<ScreenEvaluation>) {
         if(values.isEmpty()) { hide(); return }
+        expireSafety()
         stableMillis = values.first().evaluation.config.overlaySeconds * 1000L
         // Keep a user-opened detail and its position across identical reader updates.
         if(detail?.let { old -> values.any { it.evaluation == old } } == true) return
@@ -82,7 +153,7 @@ import javax.inject.Singleton
             if(detail != null) hide()
             val ids = values.map { it.evaluation.offer.id }.toSet()
             badges.keys.filter { it !in ids }.toList().forEach { id ->
-                badges.remove(id)?.box?.let { box -> runCatching { wm.removeView(box) }; views.remove(box) }
+                badges.remove(id)?.box?.let { box -> runCatching { wm.removeView(box) }; views.remove(box); guards.remove(box) }
             }
             values.forEach { item -> item.cardBounds?.let { showBadge(item.evaluation, it) } }
             updateBounds()
@@ -105,11 +176,17 @@ import javax.inject.Singleton
         val width = minOf(dp(300), metrics.widthPixels - dp(24))
         val existing = badges[value.offer.id]
         if(existing != null) {
-            if(existing.value != value) {
+            val changed = existing.value != value
+            if(changed) {
+                guards.remove(existing.box)
+                existing.params.width = width
+                existing.params.flags = existing.params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                 renderBadge(existing.box, value)
                 existing.value = value
+                if(guarded(value)) guards[existing.box] = Guard(value, existing.params)
+                else existing.box.visibility = if(captureHidden) View.INVISIBLE else View.VISIBLE
             }
-            if(!existing.moved && existing.card != card) {
+            if(!guarded(value) && !existing.moved && existing.card != card) {
                 val maxY = minOf(metrics.heightPixels, card.bottom) - existing.box.height
                 if(maxY >= maxOf(0, card.top)) {
                     val newY = (card.top + minOf(dp(48), card.height / 4)).coerceIn(maxOf(0, card.top), maxY)
@@ -121,6 +198,8 @@ import javax.inject.Singleton
                 }
             }
             existing.card = card
+            protect(existing.box)
+            if(changed) runCatching { wm.updateViewLayout(existing.box, existing.params) }
             return
         }
         val box = LinearLayout(context).apply {
@@ -131,20 +210,20 @@ import javax.inject.Singleton
         renderBadge(box, value)
         box.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
         val height = box.measuredHeight
-        if(card.height < height || card.top >= metrics.heightPixels || card.bottom <= 0) return
+        if(!guarded(value) && (card.height < height || card.top >= metrics.heightPixels || card.bottom <= 0)) return
         val minY = maxOf(0, card.top)
         val maxY = minOf(metrics.heightPixels, card.bottom) - height
-        if(maxY < minY) return
+        if(maxY < minY && !guarded(value)) return
         val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (minOf(metrics.widthPixels - dp(8), card.right) - width).coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-            y = (card.top + minOf(dp(48), card.height / 4)).coerceIn(minY, maxY)
+            y = (card.top + minOf(dp(48), card.height / 4)).coerceIn(minY, maxOf(minY, maxY))
         }
         box.setOnClickListener { scope.launch { showDetail(badges[value.offer.id]?.value ?: value) } }
         makeDraggable(box, box, params, value.offer.id) { badges[value.offer.id]?.moved = true }
         try {
-            attach(box, params); badges[value.offer.id] = Badge(value, card, box, params); holdStill()
+            attach(box, params, value); badges[value.offer.id] = Badge(value, card, box, params); holdStill()
         } catch (_: Exception) { radar.stop("No se pudo mostrar el marcador; revisa el permiso del overlay") }
     }
     private fun renderBadge(box: LinearLayout, value: Evaluation) {
@@ -174,28 +253,30 @@ import javax.inject.Singleton
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10)); background = panelBackground(value.level, density) }
-        val metrics = context.resources.displayMetrics
+        val metrics = realScreenMetrics(context)
         val width = minOf(dp(340), metrics.widthPixels - dp(24))
         val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = config.overlayX.coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
             y = config.overlayY.coerceIn(0, (metrics.heightPixels - dp(220)).coerceAtLeast(0))
         }
-        fun amount(v: java.math.BigDecimal?) = v?.money(value.offer.country)?.toPlainString() ?: "—"
+        fun amount(v: java.math.BigDecimal?) = v?.money(value.offer.country)?.toPlainString() ?: "Sin datos"
         fun text(content: String, size: Float = 14f) = TextView(context).apply { text = content; textSize = size; setTextColor(foreground(value.level)); setPadding(0, dp(3), 0, dp(3)) }
-        val title = text("${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()} · ${value.offer.platform.label}   ↕", 22f)
+        val title = text("${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()}   ↕", 22f)
         box.addView(title)
-        box.addView(text(if(value.distanceOnly) "$${amount(value.offeredPerKm)}/km" else "$${amount(value.offeredPerKm)}/km | $${amount(value.offeredPerHour)}/h", 26f))
-        box.addView(text("Pago ofrecido: $${amount(value.offer.fare)} ${value.offer.country.currency}", 18f))
-        box.addView(text(total(value), 22f))
-        box.addView(text("${value.offer.country.currency} · Neta estimada: ${amount(value.net)}"))
-        if(value.offer.platform == Platform.INDRIVE) {
-            box.addView(text("${value.offer.paymentMethod.label} · ${value.offer.serviceType.label}"))
-            value.reasons.forEach { box.addView(text(it.description, 18f)) }
-            box.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km · Trayecto: ${value.offer.tripKm ?: "—"} km\ninDrive no muestra tiempo: evaluación por kilómetro."))
-        } else box.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km / ${value.offer.pickupMinutes ?: "—"} min\nTrayecto: ${value.offer.tripKm ?: "—"} km / ${value.offer.tripMinutes ?: "—"} min"))
+        title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
+        val distance = value.offer.totalKm?.let { "%.1f".format(java.util.Locale.US, it) } ?: "Sin datos"
+        box.addView(text("$${amount(value.offer.fare)}  |  $distance km", 24f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        box.addView(text("$${amount(value.offeredPerKm)}/km  |  ${value.offeredPerHour?.let { "$${amount(it)}/h" } ?: "Sin datos/h"}", 22f))
+        box.addView(text("${value.offer.country.currency} · ${value.offer.platform.label}", 14f))
         val details = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        details.addView(text("Neta estimada: ${amount(value.net)} · ${total(value)}"))
+        if(value.offer.platform == Platform.INDRIVE) {
+            details.addView(text("${value.offer.paymentMethod.label} · ${value.offer.serviceType.label}"))
+            details.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km · Trayecto: ${value.offer.tripKm ?: "—"} km\ninDrive no muestra tiempo: evaluación por kilómetro."))
+        } else details.addView(text("Recogida: ${value.offer.pickupKm ?: "—"} km / ${value.offer.pickupMinutes ?: "—"} min\nTrayecto: ${value.offer.tripKm ?: "—"} km / ${value.offer.tripMinutes ?: "—"} min"))
+        value.reasons.forEach { details.addView(text(it.description)) }
         details.addView(text("Ingreso: ${amount(value.income)} · Energía: ${amount(value.energyCost)}\nMantenimiento: ${amount(value.maintenanceCost)}"))
         if (!value.offer.simulated) details.addView(Button(context).apply {
             text = "Guardar pendiente"
@@ -214,12 +295,12 @@ import javax.inject.Singleton
         })
         box.addView(details)
         val actions = LinearLayout(context)
-        actions.addView(Button(context).apply { text = "Detalle"; setOnClickListener { details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE } }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        actions.addView(Button(context).apply { text = "Cerrar"; setOnClickListener { dismiss(value.offer.id) } }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        actions.addView(Button(context).apply { text = "Detalle"; setOnClickListener { details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE; protect(box) } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(Button(context).apply { text = "Cerrar"; setOnClickListener { dismiss(value.offer.id) } }, LinearLayout.LayoutParams(0, dp(48), 1f))
         box.addView(actions)
         title.contentDescription = "Arrastra para mover la tarjeta"
         makeDraggable(box, box, params, value.offer.id) { scope.launch(OwnerScope(positionOwner)) { prefs.savePosition(params.x, params.y,positionOwner) } }
-        try { attach(box, params); detail = value; holdStill() } catch (_: Exception) { radar.stop("No se pudo mostrar el overlay; revisa su permiso") }
+        try { attach(box, params, value); detail = value; holdStill() } catch (_: Exception) { radar.stop("No se pudo mostrar el overlay; revisa su permiso") }
     }
     private fun makeDraggable(handle: View, box: View, params: WindowManager.LayoutParams, offerId: String, moved: () -> Unit) {
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var movedEnough = false
@@ -259,6 +340,7 @@ import javax.inject.Singleton
                     val metrics = realScreenMetrics(context)
                     params.x = (startX + event.rawX - downX).toInt().coerceIn(0, (metrics.widthPixels - box.width).coerceAtLeast(0))
                     params.y = (startY + event.rawY - downY).toInt().coerceIn(0, (metrics.heightPixels - box.height).coerceAtLeast(0))
+                    protect(box)
                     runCatching { wm.updateViewLayout(box, params) }; box.post { updateBounds() }; true
                 }
                 android.view.MotionEvent.ACTION_UP -> {

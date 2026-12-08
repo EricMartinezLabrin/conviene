@@ -1,0 +1,159 @@
+package com.fadetechs.conviene
+
+import android.app.NotificationManager
+import android.content.Context
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.car.app.notification.CarAppExtender
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.app.NotificationCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import com.fadetechs.conviene.core.*
+import com.fadetechs.conviene.data.Preferences
+import com.fadetechs.conviene.service.*
+import com.fadetechs.conviene.ui.AppViewModel
+import kotlinx.coroutines.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OfferPresentationTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private fun shell(command: String) = instrumentation.uiAutomation.executeShellCommand(command).use {
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
+    }
+    private fun evaluation() = Evaluation(Offer(id = "presentation", platform = Platform.DIDI, country = Country.MX,
+        fare = decimal("100"), pickupKm = 1.0, tripKm = 9.0, pickupMinutes = 2.0, tripMinutes = 18.0),
+        DriverConfig(overlaySeconds = 3), Level.LOW)
+
+    @Test fun largeCardKeepsFinancialDetailsCollapsedAndMainMetricsVisible() {
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        lateinit var vm: AppViewModel
+        compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
+        val prefs = Preferences(context)
+        runBlocking { prefs.bindAccount("presentation-fixture", false) }
+        val overlay = OverlayController(context, prefs, vm.radar, vm.repository)
+        val device = UiDevice.getInstance(instrumentation)
+        val value = evaluation().let { it.copy(offer = it.offer.copy(simulated = true), level = Level.HIGH) }
+        try {
+            runBlocking { withContext(Dispatchers.Main) { overlay.show(listOf(ScreenEvaluation(value))) } }
+            assertTrue(device.wait(Until.hasObject(By.text("$100.00  |  10.0 km")), 5_000))
+            assertTrue(device.hasObject(By.text("$10.00/km  |  $300.00/h")))
+            assertFalse(device.hasObject(By.textStartsWith("Neta estimada:")))
+            device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "compact-offer.png"))
+            device.findObject(By.text("Detalle")).click()
+            assertTrue(device.wait(Until.hasObject(By.textStartsWith("Neta estimada:")), 5_000))
+        } finally { compose.runOnUiThread { overlay.hide() } }
+    }
+
+    @Test fun phoneChannelIsQuietWhileCarImportanceAndMessageActionsRemainAvailable() {
+        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        lateinit var vm: AppViewModel
+        compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
+        val notifications = OfferNotifications(context, vm.radar)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val value = evaluation()
+        try {
+            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, true) }
+            val active = manager.activeNotifications.single { it.tag == "conviene-offer:presentation" }
+            val notification = active.notification
+            assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notification.channelId).importance)
+            assertEquals(NotificationManager.IMPORTANCE_HIGH, CarAppExtender(notification).importance)
+            assertEquals("No conviene", CarAppExtender(notification).contentTitle.toString())
+            val text = CarAppExtender(notification).contentText.toString()
+            assertTrue(text.contains("100.00 MXN") && text.contains("10.00/km") && text.contains("300.00/h") && text.contains("10.0 km"))
+            assertFalse(text.contains("min") || text.contains("responde", ignoreCase = true))
+            val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)!!
+            assertEquals(text, style.messages.single().text.toString())
+            assertTrue(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
+            assertTrue(notification.actions.any { it.semanticAction == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ })
+            SystemClock.sleep(150)
+            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, false) }
+            val disconnected = manager.activeNotifications.single { it.tag == active.tag }.notification
+            assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(disconnected.channelId).importance)
+            assertTrue(disconnected.timeoutAfter < notification.timeoutAfter)
+            // Returning to the car does not create a second offer notification.
+            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, true) }
+            assertEquals(1, manager.activeNotifications.count { it.tag == active.tag })
+        } finally { compose.runOnUiThread { notifications.clear() } }
+    }
+
+    @Test fun lowVerdictShrinksOutsideOfferAndRejectAndHidesWhenGeometryIsUnknownOrStale() {
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        lateinit var vm: AppViewModel
+        compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
+        val prefs = Preferences(context)
+        runBlocking { prefs.bindAccount("presentation-fixture", false) }
+        val overlay = OverlayController(context, prefs, vm.radar, vm.repository)
+        val device = UiDevice.getInstance(instrumentation)
+        val metrics = realScreenMetrics(context)
+        fun dp(value: Int) = (value * metrics.density).toInt()
+        val window = context.getSystemService(WindowManager::class.java).currentWindowMetrics
+        val inset = window.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+        val top = window.bounds.top + inset.top
+        val card = ScreenBounds(0, top + dp(100), metrics.widthPixels, metrics.heightPixels)
+        val close = ScreenBounds(metrics.widthPixels - dp(48), top, metrics.widthPixels, top + dp(48))
+        val rejected = java.util.concurrent.atomic.AtomicBoolean(false)
+        compose.runOnUiThread {
+            val fixture = android.widget.FrameLayout(compose.activity)
+            fixture.setBackgroundColor(0xff191919.toInt())
+            fixture.addView(android.widget.Button(compose.activity).apply {
+                text = "Rechazar prueba"; isAllCaps = false; setOnClickListener { rejected.set(true) }
+            }, android.widget.FrameLayout.LayoutParams(metrics.widthPixels, dp(48)).apply { topMargin = metrics.heightPixels - dp(180) })
+            compose.activity.setContentView(fixture)
+        }
+        val rejectSelector = By.text("Rechazar prueba")
+        assertTrue(device.wait(Until.hasObject(rejectSelector), 5_000))
+        val target = device.findObject(rejectSelector).visibleBounds
+        val reject = ScreenBounds(target.left, target.top, target.right, target.bottom)
+        val value = evaluation()
+        val selector = By.desc("Evaluación de oferta 100.00")
+        fun show(safety: OverlaySafety?) = runBlocking { withContext(Dispatchers.Main) {
+            vm.radar.overlaySafety.value = safety
+            overlay.show(listOf(ScreenEvaluation(value, card)))
+        } }
+        try {
+            show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
+            assertTrue(device.wait(Until.hasObject(selector), 5_000))
+            val bounds = device.findObject(selector).visibleBounds
+            assertTrue("Minimal verdict stays above the offer", bounds.bottom <= card.top - dp(24))
+            assertFalse(bounds.intersect(android.graphics.Rect(close.left, close.top, close.right, close.bottom)))
+            assertTrue(device.hasObject(By.text("No conviene")))
+            assertFalse(device.hasObject(By.text("$10.00/km  |  $300.00/h")))
+            device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "safe-low-offer.png"))
+            show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
+            device.swipe(bounds.centerX(), bounds.centerY(), reject.left + reject.width / 2, reject.centerY, 12)
+            val afterDrag = device.findObject(selector).visibleBounds
+            assertTrue("Dragging cannot move the verdict over the offer", afterDrag.bottom <= card.top - dp(24))
+            device.findObject(rejectSelector).click()
+            device.waitForIdle()
+            assertTrue("Reject remains clickable", rejected.get())
+            show(null)
+            assertTrue(device.wait(Until.gone(selector), 5_000))
+            show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime() - 3_000, vm.radar.screenRevision))
+            assertFalse(device.hasObject(selector))
+            show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
+            assertTrue(device.wait(Until.hasObject(selector), 5_000))
+            compose.runOnUiThread {
+                vm.radar.overlaySafety.value = vm.radar.overlaySafety.value!!.copy(observedAt = SystemClock.elapsedRealtime() - 3_000)
+                overlay.expireSafety()
+            }
+            assertTrue(device.wait(Until.gone(selector), 5_000))
+            // A new favorable verdict restores the regular card and its touchability/width.
+            runBlocking { withContext(Dispatchers.Main) {
+                overlay.show(listOf(ScreenEvaluation(value.copy(level = Level.HIGH), card)))
+            } }
+            assertTrue(device.wait(Until.hasObject(selector), 5_000))
+            assertTrue(device.hasObject(By.text("Conviene · $100.00")))
+            show(null)
+            assertTrue(device.wait(Until.gone(selector), 5_000))
+        } finally { compose.runOnUiThread { overlay.hide(); vm.radar.overlaySafety.value = null } }
+    }
+}

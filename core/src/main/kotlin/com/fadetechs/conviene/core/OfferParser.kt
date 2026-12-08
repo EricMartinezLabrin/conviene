@@ -1,6 +1,6 @@
 package com.fadetechs.conviene.core
 
-data class ScreenText(val text: String, val top: Int = 0, val left: Int = 0, val viewId: String? = null, val right: Int? = null, val bottom: Int? = null) {
+data class ScreenText(val text: String, val top: Int = 0, val left: Int = 0, val viewId: String? = null, val right: Int? = null, val bottom: Int? = null, val interactionBounds: ScreenBounds? = null) {
     val bounds: ScreenBounds? get() = if(right != null && bottom != null && right > left && bottom > top) ScreenBounds(left, top, right, bottom) else null
 }
 

@@ -178,9 +178,13 @@ import kotlin.coroutines.resume
     }
     private fun screenTexts(nodes: List<AccessibilityNodeInfo>): List<ScreenText> = nodes.mapNotNull { node ->
         val text = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString()
-        if (text.isNullOrBlank()) null else {
+        if (text.isNullOrBlank() && node.viewIdResourceName.isNullOrBlank()) null else {
             val rect = Rect(); node.getBoundsInScreen(rect)
-            ScreenText(text, rect.top, rect.left, node.viewIdResourceName, rect.right, rect.bottom)
+            var target: AccessibilityNodeInfo? = node
+            var depth = 0
+            while (target != null && !target.isClickable && depth++ < 6) target = target.parent
+            ScreenText(text.orEmpty(), rect.top, rect.left, node.viewIdResourceName, rect.right, rect.bottom,
+                target?.takeIf { it.isClickable }?.let(::nodeBounds))
         }
     }
     private fun nodeBounds(node: AccessibilityNodeInfo): ScreenBounds? {

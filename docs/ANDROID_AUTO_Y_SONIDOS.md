@@ -8,11 +8,11 @@ Los avisos están activos por defecto y se pueden desactivar en **Radar → Soni
 
 El audio usa la salida multimedia elegida por Android, pide foco transitorio y lo libera al terminar o detener el radar. Respeta silencio, vibración, volumen multimedia cero y No molestar. No fuerza altavoz, Bluetooth ni una salida de vehículo. Un error de audio no detiene el radar ni cambia cálculos, parsers o tarjetas.
 
-## Avisos del vehículo: prototipo debug
+## Avisos del vehículo
 
 Android Auto conectado al teléfono y un estéreo que ejecuta APK Android son plataformas distintas. La tarjeta `TYPE_APPLICATION_OVERLAY` del teléfono no se proyecta automáticamente en Android Auto. Las notificaciones Android normales tampoco garantizan aparecer allí.
 
-Se añadió un prototipo optativo de notificaciones `MessagingStyle` del **Asistente Conviene**, sin launcher ni pantalla de Car App Library. Los metadatos de compatibilidad se incluyen solo en debug. El host de Android Auto controla la visibilidad, el contenido y las acciones; no se ha verificado aún en un vehículo ni implica elegibilidad para publicar en Google Play. La versión release no anuncia esta capacidad. Ver [configuración, acciones y validación](ANDROID_AUTO_NOTIFICACIONES.md).
+Los avisos optativos `MessagingStyle` del **Asistente Conviene** están disponibles en debug y release, sin launcher ni pantalla para el auto. Car App Library permite detectar la proyección y conservar importancia alta en el auto mientras el teléfono usa un canal bajo sin ventana emergente. Solo la aceptación experimental de DiDi sigue limitada a debug. El host de Android Auto controla la visibilidad, la tipografía y las acciones; no se ha verificado aún en un vehículo ni implica elegibilidad para publicar en Google Play. Ver [configuración, acciones y validación](ANDROID_AUTO_NOTIFICACIONES.md).
 
 Referencias oficiales consultadas:
 

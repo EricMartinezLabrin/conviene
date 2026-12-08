@@ -145,7 +145,10 @@ class AndroidAcceptanceTest {
             }
             // Previewing an offer must not disable an already running detector.
             compose.runOnUiThread { vm.startRadar(simulation = true) }
-            compose.waitUntil(5000) { vm.radar.evaluations.value.singleOrNull()?.evaluation?.offer?.simulated == true }
+            compose.waitUntil(5000) {
+                vm.radar.evaluations.value.singleOrNull()?.evaluation?.offer?.simulated == true &&
+                    !vm.radar.starting.value && radarTitle() == "Conviene: detector activo"
+            }
             assertTrue(vm.radar.active.value)
             assertEquals("Conviene: detector activo", radarTitle())
             val cause = "Accesibilidad interrumpida; vuelve a iniciar el detector"

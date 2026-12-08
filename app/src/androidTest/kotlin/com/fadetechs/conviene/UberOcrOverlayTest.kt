@@ -82,6 +82,8 @@ class UberOcrOverlayTest {
                         canvas.drawText(value, x, y, paint)
                     }
                     paint.color = Color.WHITE; canvas.drawRoundRect(30f, 750f, 1050f, 2000f, 35f, 35f, paint)
+                    // Explicit OCR evidence of dismissal; a low verdict must stay clear of it.
+                    text("Cerrar", 850f, 680f, 44f)
                     if(index == 0) text("Radar de solicitud de viaje", 30f, 160f, 56f)
                     paint.color = Color.BLACK; canvas.drawRoundRect(80f, 790f, 360f, 885f, 15f, 15f, paint)
                     text("UberX", 110f, 856f, 54f, Color.WHITE)
