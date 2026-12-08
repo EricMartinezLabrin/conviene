@@ -30,6 +30,8 @@ class MarketHttpFailure(val status:Int,val errorCode:String):Exception(errorCode
     suspend fun request(method:String,path:String,body:String?):String {
         require(path.startsWith("/v1/") && !path.contains(".."))
         val owner=prefs.owner.first(); val token=session.token()
+        val expectedOwner=currentCoroutineContext()[OwnerScope]?.owner
+        require(expectedOwner==null || owner==expectedOwner) { "La cuenta cambió" }
         return withContext(Dispatchers.IO) {
             val base=marketEndpoint(BuildConfig.BILLING_API_URL,BuildConfig.DEBUG)
             val connection=URI(base.toString().trimEnd('/')+path).toURL().openConnection() as HttpURLConnection

@@ -91,6 +91,9 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
         if(expectedOwner==null || LocalIdentity.open(p[identityKey])?.let(::accountOwner)==expectedOwner)p.remove(identityKey)
     } }
     private val configKey = stringPreferencesKey("config")
+    private val accountCountryKey = stringPreferencesKey("confirmed_account_country")
+    val accountCountry: Flow<Country?> = context.preferences.data.map { p -> p[scoped(p,accountCountryKey)]?.let(Country::valueOf) }.distinctUntilChanged()
+    suspend fun confirmAccountCountry(country: Country) { editForAccount { p -> p[scoped(p,accountCountryKey)] = country.name } }
     private val entitlementKey = stringPreferencesKey("entitlement")
     private val developmentUntilKey = longPreferencesKey("debug_premium_until")
     private val parkingKey = stringPreferencesKey("parking")
@@ -110,8 +113,8 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     val offerSounds:Flow<Boolean> = context.preferences.data.map { p -> p[scopedInt(p,offerSoundsKey)] != 0 }.distinctUntilChanged()
     suspend fun saveOfferSounds(enabled:Boolean) { editForAccount { p -> p[scopedInt(p,offerSoundsKey)]=if(enabled) 1 else 0 } }
     private val offerCarAlertsKey=intPreferencesKey("offer_car_alerts_debug")
-    val offerCarAlerts:Flow<Boolean> = context.preferences.data.map { p -> BuildConfig.DEBUG && p[scopedInt(p,offerCarAlertsKey)] == 1 }.distinctUntilChanged()
-    suspend fun saveOfferCarAlerts(enabled:Boolean) { require(BuildConfig.DEBUG);editForAccount { p -> p[scopedInt(p,offerCarAlertsKey)]=if(enabled) 1 else 0 } }
+    val offerCarAlerts:Flow<Boolean> = context.preferences.data.map { p -> p[scopedInt(p,offerCarAlertsKey)] == 1 }.distinctUntilChanged()
+    suspend fun saveOfferCarAlerts(enabled:Boolean) { editForAccount { p -> p[scopedInt(p,offerCarAlertsKey)]=if(enabled) 1 else 0 } }
     private val wizardDraftKey=stringPreferencesKey("wizard_draft")
     val wizardDraft:Flow<String?> = context.preferences.data.map {p->p[scoped(p,wizardDraftKey)]}
     suspend fun saveWizardDraft(encoded:String) {codec.decodeFromString<DriverConfig>(encoded);editForAccount {p->p[scoped(p,wizardDraftKey)]=encoded}}

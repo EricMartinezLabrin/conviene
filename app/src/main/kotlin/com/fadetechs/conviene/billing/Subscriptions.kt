@@ -20,21 +20,26 @@ import kotlin.coroutines.resumeWithException
 
 data class Plan(val product: ProductDetails, val offer: ProductDetails.SubscriptionOfferDetails) {
     val title get() = if (offer.basePlanId == "annual") "Anual" else "Mensual"
-    private val phases get() = offer.pricingPhases.pricingPhaseList.map {
+    internal val phases get() = offer.pricingPhases.pricingPhaseList.map {
         PricePhase(it.formattedPrice, it.billingPeriod, it.priceAmountMicros, it.billingCycleCount, when (it.recurrenceMode) {
             ProductDetails.RecurrenceMode.INFINITE_RECURRING -> Recurrence.INFINITE
             ProductDetails.RecurrenceMode.FINITE_RECURRING -> Recurrence.FINITE
             ProductDetails.RecurrenceMode.NON_RECURRING -> Recurrence.ONCE
             else -> Recurrence.UNKNOWN
-        })
+        }, it.priceCurrencyCode)
     }
     val price get() = describePricing(phases)
+    val headlinePrice get() = phases.firstOrNull()?.formattedPrice.orEmpty()
+    val headlinePeriod get() = phases.firstOrNull()?.let {
+        if(it.recurrence == Recurrence.INFINITE) "cada ${billingPeriodLabel(it.billingPeriod)}" else "al comenzar"
+    }.orEmpty()
     val renewal get() = renewalTerms(phases)
     val hasTrial get() = phases.firstOrNull()?.let { it.priceAmountMicros == 0L && it.recurrence != Recurrence.INFINITE } == true
 }
 @Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val plans = MutableStateFlow<List<Plan>>(emptyList())
+    val catalogMessage = MutableStateFlow("")
     val message = MutableStateFlow("")
     val busy = MutableStateFlow(false)
     private val mutex = Mutex()
@@ -67,16 +72,18 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         if (!client.isReady) { connect(); return@withLock }
         busy.value = true
         try {
-            val product = QueryProductDetailsParams.Product.newBuilder().setProductId("conviene_premium").setProductType(BillingClient.ProductType.SUBS).build()
-            suspendCancellableCoroutine<Unit> { continuation ->
-                client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()) { result, products ->
-                    if (result.responseCode == BillingClient.BillingResponseCode.OK) plans.value = products.productDetailsList.flatMap { p ->
-                        p.subscriptionOfferDetails.orEmpty().filter { it.basePlanId in setOf("monthly", "annual") }.groupBy { it.basePlanId }.map { (_, offers) ->
-                            Plan(p, offers.firstOrNull { it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L } ?: offers.first())
-                        }
-                    }
-                    if (continuation.isActive) continuation.resume(Unit)
-                }
+            // Catalog availability and existing purchases are independent: a catalog failure must
+            // remain visible without preventing restoration of an already-owned subscription.
+            try {
+                val available = queryPlans()
+                if(prefs.owner.first()!=owner)return@withLock
+                plans.value = available
+                catalogMessage.value = ""
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                if(prefs.owner.first()!=owner)return@withLock
+                plans.value = emptyList()
+                catalogMessage.value = e.message ?: "No se pudieron cargar los planes de Google Play. Vuelve a consultar con conexión."
             }
             val owned = purchases().filter { "conviene_premium" in it.products }
             val purchased = owned.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
@@ -89,8 +96,31 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
                 prefs.saveEntitlement(best,owner)
                 message.value = if (best.active) "Suscripción verificada" else "Suscripción sin acceso activo"
             }
-        } catch (e: Exception) { message.value = e.message ?: "No se pudo verificar; se conserva el último acceso vigente" }
+        } catch(e:CancellationException) { throw e }
+        catch (e: Exception) { message.value = e.message ?: "No se pudo verificar; se conserva el último acceso vigente" }
         finally { busy.value = false }
+    }
+    private suspend fun queryPlans(): List<Plan> = suspendCancellableCoroutine { continuation ->
+        val product = QueryProductDetailsParams.Product.newBuilder().setProductId("conviene_premium").setProductType(BillingClient.ProductType.SUBS).build()
+        client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()) { result, products ->
+            if(!continuation.isActive)return@queryProductDetailsAsync
+            if(result.responseCode != BillingClient.BillingResponseCode.OK) {
+                continuation.resumeWithException(IllegalStateException("Google Play no pudo consultar los planes (código ${result.responseCode}). ${result.debugMessage}"))
+                return@queryProductDetailsAsync
+            }
+            val available = products.productDetailsList.filter { it.productId=="conviene_premium" }.flatMap { p ->
+                p.subscriptionOfferDetails.orEmpty().filter { it.basePlanId in setOf("monthly", "annual") }.groupBy { it.basePlanId }.map { (_, offers) ->
+                    Plan(p, offers.firstOrNull { it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L } ?: offers.first())
+                }
+            }
+            if(available.isEmpty()) {
+                val detail=products.unfetchedProductList.joinToString { "${it.productId}: ${it.statusCode}" }
+                val reason=if(products.productDetailsList.isEmpty())
+                    "Google Play no devolvió el producto Premium para esta cuenta. Comprueba el país de Play y la disponibilidad de la prueba."
+                else "Google Play devolvió el producto, pero no una oferta mensual o anual disponible para esta cuenta."
+                continuation.resumeWithException(IllegalStateException(reason + if(detail.isNotBlank()) " Detalle: $detail." else ""))
+            } else continuation.resume(available)
+        }
     }
     private suspend fun verify(token: String): Entitlement = withContext(Dispatchers.IO) {
         val endpoint = billingVerificationEndpoint(BuildConfig.BILLING_API_URL)

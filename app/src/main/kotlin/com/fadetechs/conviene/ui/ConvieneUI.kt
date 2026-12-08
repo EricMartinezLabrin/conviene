@@ -427,6 +427,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
 
 @Composable private fun PremiumPage(vm: AppViewModel, activity: Activity, entitlement: Entitlement) {
     val plans by vm.subscriptions.plans.collectAsStateWithLifecycle()
+    val catalogMessage by vm.subscriptions.catalogMessage.collectAsStateWithLifecycle()
     val message by vm.subscriptions.message.collectAsStateWithLifecycle()
     val busy by vm.subscriptions.busy.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<com.fadetechs.conviene.billing.Plan?>(null) }
@@ -450,9 +451,9 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
             Text("Acceso de tu cuenta activo hasta ${date(entitlement.expiresAt)}")
         }
         val accountAccessMessage by vm.accessMessage.collectAsStateWithLifecycle()
-        OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso de mi cuenta")}
-        if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
         if(!BuildConfig.PLAY_BILLING_ENABLED) {
+            OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso de mi cuenta")}
+            if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
             Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";BuildConfig.DEBUG && entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";BuildConfig.DEBUG->"Estado: activa el acceso de desarrollo";else->"Estado: sin acceso activo. Solicita la activación de tu cuenta."})
             Text(if(BuildConfig.DEBUG) "Google Play deshabilitado · Sin compras" else "Tu acceso se verifica con el servidor de Conviene.")
             Text("Acceso sin conexión: hasta 24 h desde la última verificación, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
@@ -476,16 +477,23 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         }
         Text("Estado: $statusLabel")
         if(entitlement.expiresAt > 0) Text("Vigencia confirmada: ${date(entitlement.expiresAt)}")
-        Text("Tu historial sigue disponible al vencer el acceso.")
+        Text("Elige cómo quieres disfrutar Premium. Tu historial sigue disponible al vencer el acceso.")
         if(plans.isEmpty()) Text("Planes no disponibles")
-        plans.forEach { plan -> Panel {
-            Heading(plan.title); Text(plan.price)
-            Text(if(plan.hasTrial) "Incluye el periodo gratuito indicado si Google Play confirma tu elegibilidad." else "Sin prueba gratuita disponible para esta oferta.")
-            ActionButton({ selected = plan }, enabled = !busy) { Text(if(plan.hasTrial) "Ver prueba y suscripción" else "Ver suscripción") }
-        } }
+        if(catalogMessage.isNotBlank()) Text(catalogMessage)
+        val monthly=plans.firstOrNull { it.offer.basePlanId=="monthly" }
+        plans.sortedBy { if(it.offer.basePlanId=="annual") 0 else 1 }.forEach { plan ->
+            val savings=if(plan.offer.basePlanId=="annual" && monthly!=null)
+                com.fadetechs.conviene.billing.annualSavingsPercent(monthly.phases,plan.phases) else null
+            PremiumPlanCard(plan,savings,!busy) { selected=plan }
+        }
+        Text("Google Play confirma el precio y el periodo definitivos antes de suscribirte.",style=MaterialTheme.typography.bodySmall)
+        HorizontalDivider(color=AppColors.line)
+        Text("¿Ya tienes acceso?",style=MaterialTheme.typography.titleMedium)
         if(message.isNotBlank()) Text(message)
         OutlinedButton({ vm.subscriptions.connect() }, enabled = !busy) { Text(if(busy) "Verificando…" else "Restaurar / verificar compras") }
         TextButton({ runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions?sku=conviene_premium&package=${activity.packageName}"))) }.onFailure { vm.error.value = "No se pudo abrir Google Play" } }) { Text("Administrar o cancelar en Google Play") }
+        OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso otorgado por el admin")}
+        if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
         Text("Acceso sin conexión: hasta 24 h, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
         PrivacyPolicyLink(vm)
     }

@@ -3,6 +3,20 @@ package com.fadetechs.conviene.billing
 import kotlin.test.*
 
 class PricingTextTest {
+    @Test fun annualSavingsCompareRenewalPricesInTheSameCurrencyAndRoundDown() {
+        fun recurring(amount:Long,period:String,currency:String="MXN")=PricePhase("display",period,amount,0,Recurrence.INFINITE,currency)
+        val monthly=listOf(recurring(100_000_000,"P1M"))
+        assertEquals(16,annualSavingsPercent(monthly,listOf(recurring(1_000_000_000,"P1Y"))))
+        assertNull(annualSavingsPercent(monthly,listOf(recurring(1_200_000_000,"P1Y"))))
+        assertNull(annualSavingsPercent(monthly,listOf(recurring(1_300_000_000,"P1Y"))))
+        assertNull(annualSavingsPercent(monthly,listOf(recurring(1_000_000_000,"P1Y","CLP"))))
+        assertNull(annualSavingsPercent(monthly,listOf(recurring(1_000_000_000,"P3M"))))
+        val trial=PricePhase("Gratis","P7D",0,1,Recurrence.FINITE,"MXN")
+        assertEquals(16,annualSavingsPercent(listOf(trial)+monthly,listOf(trial,recurring(1_000_000_000,"P1Y"))))
+        assertNull(annualSavingsPercent(listOf(trial),listOf(recurring(1_000_000_000,"P1Y"))))
+        // BigDecimal avoids overflowing a Long when multiplying a large monthly amount by 12.
+        assertEquals(91,annualSavingsPercent(listOf(recurring(Long.MAX_VALUE,"P1M")),listOf(recurring(Long.MAX_VALUE,"P1Y"))))
+    }
     private fun phase(price: String, period: String, micros: Long, cycles: Int, recurrence: Recurrence) =
         PricePhase(price, period, micros, cycles, recurrence)
 

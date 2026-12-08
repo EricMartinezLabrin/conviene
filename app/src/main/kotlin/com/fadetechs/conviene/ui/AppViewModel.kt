@@ -47,13 +47,21 @@ import javax.inject.Inject
     val marketResults=MutableStateFlow<Map<MarketMetric,AnalyticsResult>>(emptyMap())
     val marketMessage=MutableStateFlow("")
     val accessMessage=MutableStateFlow("")
+    private suspend fun syncAccountProfile(owner: String) = withContext(OwnerScope(owner)) {
+        val country=prefs.accountCountry.first() ?: return@withContext
+        marketClient.send<AccountCountry,AccountCountry>("PUT","/v1/account/profile",AccountCountry(country))
+    }
     fun refreshAccountAccess() = viewModelScope.launch {
         if(prefs.account.first()==null)return@launch
         val owner=prefs.owner.first()
+        val profileSynced=try {syncAccountProfile(owner);true}
+            catch(e:CancellationException) {throw e}
+            catch(_:Exception) {false}
         try {
             val value=marketClient.get<Entitlement>("/v1/account/access")
             prefs.saveManualAccess(value,owner)
             accessMessage.value=if(value.active) "Acceso de tu cuenta actualizado" else "Sin días de acceso adicionales en tu cuenta"
+            if(!profileSynced) accessMessage.value+=". País pendiente de sincronizar; vuelve a actualizar con conexión."
         } catch(e:CancellationException){throw e}
         catch(_:Exception){accessMessage.value="No se pudo actualizar el acceso de tu cuenta; se conserva la última verificación vigente"}
     }
@@ -80,7 +88,7 @@ import javax.inject.Inject
         }
         if(prefs.owner.first()==owner) marketResults.value=results
     }
-    init {viewModelScope.launch {prefs.account.filterNotNull().collectLatest {subscriptions.connect();refreshAccountAccess()}}}
+    init {viewModelScope.launch {combine(prefs.account,prefs.accountCountry) { account,country -> account to country }.collectLatest { (account,_) -> if(account!=null) {subscriptions.connect();refreshAccountAccess()} }}}
     fun action(paid: Boolean = true, block: suspend () -> Unit):Job {
         val owner=accountSession.account.value?.let(::accountOwner) ?: "legacy"
         return viewModelScope.launch(OwnerScope(owner)) {
@@ -99,18 +107,29 @@ import javax.inject.Inject
     fun saveConfig(value: DriverConfig, done: () -> Unit) = action(false) {
         radar.stop("Configuración actualizada; inicia nuevamente el detector")
         getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java))
-        prefs.saveConfig(value); done()
+        prefs.saveConfig(value); prefs.confirmAccountCountry(value.country); done()
     }
-    fun startRadar(simulation: Boolean = false) = action(!simulation) {
-        val context = getApplication<Application>()
-        config.value.validate()
-        require(Settings.canDrawOverlays(context)) { "Concede el permiso de mostrar sobre otras aplicaciones" }
-        if (!simulation) {
-            require(prefs.screenReadingConsent.first()) { "Antes de iniciar el radar, abre Accesibilidad en Inicio y acepta el aviso de lectura de pantalla" }
-            require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
-        }
-        context.startForegroundService(Intent(context, RadarService::class.java)
-            .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
+    fun startRadar(simulation: Boolean = false): Job? {
+        if(!radar.beginStart()) return null
+        var submitted = false
+        return action(!simulation) {
+            val context = getApplication<Application>()
+            config.value.validate()
+            require(Settings.canDrawOverlays(context)) { "Concede el permiso de mostrar sobre otras aplicaciones" }
+            if (!simulation) {
+                require(prefs.screenReadingConsent.first()) { "Antes de iniciar el radar, abre Accesibilidad en Inicio y acepta el aviso de lectura de pantalla" }
+                require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+            }
+            context.startForegroundService(Intent(context, RadarService::class.java)
+                .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))
+            submitted = true
+        }.also { job -> job.invokeOnCompletion { cause ->
+            if(!submitted) {
+                radar.starting.value = false
+                if(!radar.active.value) radar.message.value = if(cause is CancellationException) "Inicio del radar cancelado"
+                    else error.value ?: "No se pudo iniciar el radar"
+            }
+        } }
     }
     fun stopRadar() { radar.stop(); getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java)) }
     /** Stop radar and capture immediately, then persist the withdrawal; a failed write is reported, services stay stopped. */

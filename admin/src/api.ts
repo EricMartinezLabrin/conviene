@@ -13,6 +13,14 @@ export function makeApi(base: string, getToken: TokenProvider) {
       if (detail?.error === 'PLAY_PRICE_CONFLICT') throw new Error('El catálogo cambió. Cierra la edición, actualiza el catálogo y revisa el precio antes de guardar.');
       if (detail?.error === 'PLAY_CATALOG_DISABLED') throw new Error('Activa BILLING_ENABLED en el servidor y configura las credenciales de Google Play.');
       if (detail?.error === 'PLAY_CATALOG_UNAVAILABLE') throw new Error('Google Play no permitió consultar o modificar el catálogo. Revisa el producto y los permisos de la cuenta de servicio; actualiza el catálogo antes de reintentar.');
+      const directoryMessages: Record<string,string> = {
+        ACCOUNT_ALREADY_ASSIGNED: 'Esta cuenta ya pertenece a una cartera. Actualiza el listado para consultar su asignación.',
+        COUNTRY_CONFIRMATION_REQUIRED: 'El usuario debe confirmar su país desde la app antes de asignar su cuenta.',
+        ACCOUNT_NOT_FOUND: 'La cuenta ya no está disponible. Actualiza los registros.',
+        SELLER_NOT_FOUND: 'El responsable comercial no existe o no está disponible.',
+        COUNTRY_SCOPE_REQUIRED: 'El país de la cuenta no corresponde al ámbito permitido para esta operación.',
+      };
+      if(detail?.error && directoryMessages[detail.error]) throw new Error(directoryMessages[detail.error]);
       const messages:Record<string,string>={ASSIGNMENT_IMMUTABLE:'El rango, país y superior de un miembro existente no pueden cambiarse. Puedes desactivarlo.',SALE_REQUEST_CONFLICT:'Este registro ya se guardó con otros datos. Actualiza el reporte antes de crear otra venta.',CUSTOMER_REQUEST_CONFLICT:'Este cliente ya se guardó con otros datos. Búscalo antes de registrarlo otra vez.',STAFF_DISABLED:'Tu acceso comercial está desactivado.',TEAM_DISABLED:'El acceso de tu equipo está desactivado.',CUSTOMER_NOT_FOUND:'El cliente no existe dentro de tu alcance.',COUNTRY_SCOPE_REQUIRED:'Tu rango no permite consultar estas estadísticas.',TEAM_SCOPE_REQUIRED:'Solo puedes administrar vendedores de tu propio equipo.'};
       throw new Error((detail?.error&&messages[detail.error]) || (response.status === 403 ? 'Esta cuenta no tiene permiso para esta operación' : response.status === 401 ? 'La sesión venció. Inicia sesión nuevamente' : `No se pudo completar la operación (${response.status})`));
     }

@@ -4,9 +4,9 @@
 
 El proyecto ya resolvía `androidx.core:core:1.16.0` transitivamente. Se declara `androidx.core:core-ktx:1.16.0` directamente porque ahora la integración depende explícitamente de sus APIs. No se añade Car App Library, `CarAppService`, launcher ni otra aplicación.
 
-Este es un **prototipo debug**, desactivado por defecto. Emite notificaciones `NotificationCompat.MessagingStyle` del bot identificado como **Asistente Conviene**, con veredicto, plataforma, pago ofrecido, km totales, pago/km y, cuando existe, duración total y pago/hora. No incluye datos de pasajeros. Las imágenes y nodos de accesibilidad siguen procesándose localmente.
+Los avisos están disponibles en **debug y release**, desactivados por defecto y guardados por cuenta. La aceptación experimental de DiDi sigue siendo exclusiva de debug. Emite notificaciones `NotificationCompat.MessagingStyle` del bot identificado como **Asistente Conviene**, con veredicto, plataforma, pago ofrecido, km totales, pago/km y, cuando existe, duración total y pago/hora. No incluye datos de pasajeros. Las imágenes y nodos de accesibilidad siguen procesándose localmente.
 
-La integración declara soporte de notificaciones para que Android Auto pueda consumir el formato de mensajería. **No garantiza que el host acepte estos avisos ni constituye una integración aprobada para producción.** Android Auto decide la tarjeta, su ubicación, qué texto muestra y las acciones. No permite asegurar un botón arbitrario «Aceptar» en la pantalla del vehículo. El botón directo está en el teléfono; desde el auto se solicita mediante la respuesta por voz «aceptar viaje». Las respuestas «leído», «leido» u «ok» solo cierran el aviso. Abrir o marcar como leído nunca acepta un viaje.
+La integración declara soporte de notificaciones para que Android Auto pueda consumir el formato de mensajería. **No garantiza que el host acepte estos avisos ni constituye una integración aprobada para producción.** Android Auto decide la tarjeta, su ubicación, qué texto muestra y las acciones. En release solo se ofrecen lectura y cierre. Solo en debug existe el botón directo en el teléfono y la solicitud por voz «aceptar viaje». Las respuestas «leído», «leido» u «ok» solo cierran el aviso. Abrir o marcar como leído nunca acepta un viaje.
 
 ## Archivos y Manifest
 
@@ -23,16 +23,16 @@ En `app/src/main/AndroidManifest.xml`, dentro de `<application>`:
 
 `POST_NOTIFICATIONS` ya existía y se solicita en ejecución desde **Radar → Permisos → Permitir notificaciones**, para Android 13 o superior. No se añade otro permiso. El servicio de accesibilidad ya tiene `BIND_ACCESSIBILITY_SERVICE` y puede recuperar nodos; `ACTION_CLICK` no requiere habilitar `canPerformGestures`.
 
-En `app/src/debug/AndroidManifest.xml` se agrega, conservando la configuración HTTP de desarrollo:
+En `app/src/main/AndroidManifest.xml` se declara para todas las compilaciones:
 
 ```xml
 <meta-data android:name="com.google.android.gms.car.application"
     android:resource="@xml/automotive_app_desc" />
 ```
 
-`app/src/debug/res/xml/automotive_app_desc.xml` declara `<automotiveApp><uses name="notification" /></automotiveApp>`. Estos metadatos no se agregan al Manifest release. La descripción debug del servicio y el aviso de accesibilidad explican el toque solicitado por el usuario.
+`app/src/main/res/xml/automotive_app_desc.xml` declara `<automotiveApp><uses name="notification" /></automotiveApp>`. Estos metadatos se incluyen también en release para permitir que Android Auto descubra los avisos. La descripción debug del servicio y el aviso de accesibilidad explican el toque solicitado por el usuario.
 
-## Aceptación de DiDi
+## Aceptación de DiDi (solo debug)
 
 El `PendingIntent` de aceptación es explícito e inmutable. Solo el de respuesta por voz es mutable, para recibir `RemoteInput`; sigue dirigido al receptor no exportado. Cada oferta tiene su propio token. No se usa la acción de marcar como leído para aceptar ni se ejecutan acciones por recibir o leer el aviso.
 
@@ -40,7 +40,18 @@ El intento requiere: opción activa, sesión y consentimiento vigentes, radar ac
 
 Si no hay nodos suficientes y solo se puede leer por OCR, se informa del fallo. No se pulsan coordenadas aproximadas, contraofertas, botones de otra tarjeta ni una aplicación traída al frente automáticamente. El resultado **«Toque enviado» no significa «Viaje aceptado»**: DiDi todavía puede rechazar o retirar la oferta. La comprobación y el clic no son una operación atómica de DiDi; esta integración es un intento condicionado por la pantalla disponible.
 
-## Prueba manual pendiente
+## Validación desde Google Play
+
+1. Publicar e instalar la actualización que contiene esta corrección. La versión 1.0.2 anterior no publica estos avisos en release.
+2. En Conviene → Radar, activar **Avisos Android Auto**. La opción permanece apagada hasta que el usuario la activa.
+3. En Radar → Permisos, permitir notificaciones. En Ajustes de Android → Apps → Conviene → Notificaciones, habilitar **Ofertas de viaje · Android Auto**.
+4. En los ajustes de Android Auto, permitir notificaciones de mensajes y comprobar su acceso a las notificaciones del teléfono.
+5. Con el auto estacionado, conectar el teléfono, iniciar el radar y usar **Simular oferta**. Verificar primero el aviso del Asistente Conviene en el teléfono y después en el auto.
+6. En release solo se ofrecen lectura y cierre; no hay botón ni respuesta por voz para aceptar viajes. Una respuesta «aceptar viaje» no ejecuta toques.
+
+La compilación local y la declaración de metadatos no demuestran que Android Auto acepte la presentación de estas notificaciones ni sustituyen la revisión de Google Play. Falta validar en el host del vehículo.
+
+## Prueba manual de desarrollo
 
 ### Preparar Android Auto para una APK instalada por fuera de Google Play
 

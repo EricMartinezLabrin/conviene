@@ -11,7 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fadetechs.conviene.core.*
 import kotlinx.coroutines.launch
 
-@Composable internal fun AccountSettings(vm:AppViewModel,onBack:()->Unit) {
+@Composable internal fun AccountSettings(vm:AppViewModel,statisticsOnly:Boolean=false,onBack:()->Unit) {
     val accountId by vm.prefs.account.collectAsStateWithLifecycle(initialValue=null)
     val config by vm.config.collectAsStateWithLifecycle()
     val appearance by vm.prefs.appearance.collectAsStateWithLifecycle(initialValue="SYSTEM")
@@ -30,13 +30,16 @@ import kotlinx.coroutines.launch
     var confirmation by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        TextButton(onBack) {Text("Volver a configuración")}
-        PageTitle("Cuenta y estadísticas","TÚ DECIDES",AppColors.blue)
-        Text("ID de tu cuenta",style=MaterialTheme.typography.titleMedium)
-        androidx.compose.foundation.text.selection.SelectionContainer { Text(accountId.orEmpty(),style=MaterialTheme.typography.bodySmall) }
-        Text("Apariencia",style=MaterialTheme.typography.titleLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("SYSTEM" to "Sistema","LIGHT" to "Claro","DARK" to "Oscuro").forEach { (id,label) -> FilterChip(appearance==id,{scope.launch {vm.prefs.saveAppearance(id)}},label={Text(label)}) } }
+        TextButton(onBack) {Text(if(statisticsOnly) "Volver a permisos" else "Volver a configuración")}
+        PageTitle(if(statisticsOnly) "Compartir estadísticas" else "Cuenta y estadísticas","TÚ DECIDES",AppColors.blue)
+        if(!statisticsOnly) {
+            Text("ID de tu cuenta",style=MaterialTheme.typography.titleMedium)
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(accountId.orEmpty(),style=MaterialTheme.typography.bodySmall) }
+            Text("Apariencia",style=MaterialTheme.typography.titleLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("SYSTEM" to "Sistema","LIGHT" to "Claro","DARK" to "Oscuro").forEach { (id,label) -> FilterChip(appearance==id,{scope.launch {vm.prefs.saveAppearance(id)}},label={Text(label)}) } }
+        }
         Text("Compartir estadísticas",style=MaterialTheme.typography.titleLarge)
+        Text("Opcional. Envía estadísticas al servidor de Conviene para elaborar referencias del mercado por ciudad. Puedes usar el radar y tus finanzas sin compartirlas y retirar tu consentimiento cuando quieras.")
         Text("Comparte solo tarifas, distancias, tiempos disponibles, plataforma, servicio y franja horaria de las ofertas. No se envían pasajeros, direcciones, capturas, GPS ni tus finanzas personales.")
         Text("Las aportaciones se vinculan de forma seudónima a tu cuenta; no son automáticamente anónimas. Ofertas: ${policy.rawDays} días. Resúmenes horarios: ${policy.hourlyDays} días, diarios: ${policy.dailyMonths} meses y mensuales: ${policy.monthlyYears} años. Al activar se verifica esta política con el servidor.",style=MaterialTheme.typography.bodySmall)
         Text("Ciudad seleccionada manualmente",style=MaterialTheme.typography.titleMedium)
@@ -46,7 +49,7 @@ import kotlinx.coroutines.launch
         ActionButton({confirmation=if(consent.enabled) "disable" else "enable"},enabled=!busy) {Text(if(consent.enabled) "Desactivar contribución" else "Revisar y aceptar contribución")}
         OutlinedButton({confirmation="delete"},enabled=!busy) {Text("Eliminar mis aportaciones del servidor")}
         Text("Eliminar aportaciones borra ofertas individuales todavía conservadas y reconstruye sus resúmenes recientes. Los resúmenes históricos ya consolidados pueden permanecer: no contienen ofertas individuales, pero no se afirma que sean automáticamente anónimos. Consulta las limitaciones en la política de privacidad.",style=MaterialTheme.typography.bodySmall)
-        OutlinedButton({confirmation="signout"},enabled=!busy) {Text("Cerrar sesión")}
+        if(!statisticsOnly) OutlinedButton({confirmation="signout"},enabled=!busy) {Text("Cerrar sesión")}
     }
     confirmation?.let { action -> AlertDialog(onDismissRequest={if(!busy)confirmation=null},title={Text(when(action){"enable"->"¿Aportar estadísticas?";"disable"->"¿Detener la contribución?";"delete"->"¿Eliminar tus aportaciones?";else->"¿Cerrar sesión?"})},
         text={Text(when(action){"enable"->"Aceptas compartir los campos estadísticos descritos para la ciudad elegida. Puedes desactivarlo cuando quieras. Tus semáforos y tus finanzas no se modifican.";"disable"->"Se detendrán los nuevos envíos y se borrará la cola pendiente de este teléfono.";"delete"->"La eliminación afecta las aportaciones estadísticas del servidor, no tus viajes y gastos locales.";else->"Se detendrán el radar y la sincronización. Tus registros locales se conservarán para esta cuenta."})},

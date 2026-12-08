@@ -1,6 +1,7 @@
 package com.fadetechs.conviene.server
 
 import com.fadetechs.conviene.core.Country
+import com.fadetechs.conviene.core.AccountCountry
 import com.fadetechs.conviene.core.ApiError
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -10,7 +11,7 @@ import io.ktor.server.routing.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> MarketPrincipal) {
+fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> MarketPrincipal, directory: ClerkDirectory? = null) {
     val limits = RateLimit()
     fun ApplicationCall.who(): MarketPrincipal {
         val principal = authenticate(request.headers[HttpHeaders.Authorization])
@@ -18,11 +19,29 @@ fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> Mar
         return principal
     }
     routing {
+        put("/v1/account/profile") {
+            val who=call.who(); val input=call.marketBody<AccountCountry>()
+            withContext(Dispatchers.IO) { store.confirmCountry(who,input.country) }
+            call.respond(input)
+        }
         get("/v1/account/access") {
             val who = call.who()
             call.respond(withContext(Dispatchers.IO) { store.entitlement(who.subject) })
         }
         route("/v1/admin/commerce") {
+            get("/registrations") {
+                val who=call.who()
+                call.respond(withContext(Dispatchers.IO) { store.registeredAccounts(who,call.request.queryParameters["search"].orEmpty(),call.request.queryParameters["before"]) })
+            }
+            get("/registrations/sync") {
+                val who=call.who()
+                if(withContext(Dispatchers.IO) { store.actor(who).role } != "SUPERADMIN") throw MarketFailure(403,"SUPERADMIN_REQUIRED")
+                call.respond(directory?.status() ?: DirectorySyncStatus(false))
+            }
+            post("/registrations/{subject}/assign") {
+                val who=call.who(); val input=call.marketBody<AssignAccount>()
+                call.respond(withContext(Dispatchers.IO) { store.assignAccount(who,call.parameters["subject"]!!,input.seller) })
+            }
             get("/me") { val who = call.who(); call.respond(withContext(Dispatchers.IO) { store.actor(who) }) }
             get("/audit") { val who = call.who();val before=call.request.queryParameters["before"]?.toLong() ?: Long.MAX_VALUE;call.respond(withContext(Dispatchers.IO){store.auditPage(who,before)}) }
             get("/team") { val who = call.who(); call.respond(withContext(Dispatchers.IO) { store.team(who) }) }

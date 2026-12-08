@@ -3,6 +3,5 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- MarketEndpoint additionally restricts debug HTTP to private development addresses. -->
     <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic">
-        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

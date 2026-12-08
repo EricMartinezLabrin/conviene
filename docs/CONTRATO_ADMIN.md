@@ -19,7 +19,33 @@ Todas las rutas siguientes requieren `Authorization: Bearer <JWT de Clerk>`. Los
 
 La excepción del vendedor directo permite consultar ventas del superadmin, pero no anularlas ni administrar equipos. Un líder puede crear/desactivar sus vendedores; solo el superadmin crea líderes o vendedores directos. No se permite cambiar rango, país ni superior de una asignación existente desde la API: una reasignación requiere un procedimiento deliberado. Desactivar al líder bloquea el acceso comercial de su equipo.
 
-La pertenencia del cliente y la venta se guarda al registrarlos, no se reconstruye a partir del país del cliente. Dos líderes del mismo país quedan aislados comercialmente. La auditoría comercial completa es exclusiva del superadmin. Las cuentas `viewer` anteriores conservan solo sus permisos estadísticos, sin acceso a ventas.
+La pertenencia comercial y las ventas se guardan al registrarlas. Los líderes pueden consultar clientes y su acceso manual en su país, además de su cartera histórica; esta consulta no permite registrar ventas para clientes de otro equipo ni consultar sus ventas históricas. La auditoría comercial completa es exclusiva del superadmin. Las cuentas `viewer` anteriores conservan solo sus permisos estadísticos, sin acceso a ventas.
+
+## Registro automático de cuentas
+
+El servidor importa nombre y correo principal verificado de las cuentas de Clerk cada 60 segundos, incluyendo las anteriores al despliegue. Configurar `CLERK_SECRET_KEY` únicamente en el servidor, de la misma instancia Production que `CLERK_ISSUER`. Nunca ponerla en Vite, Astro ni Android. Sin esa clave el panel muestra una advertencia; la autenticación JWT y las ventas existentes siguen funcionando.
+
+En **Clientes y cuentas → Cuentas registradas sin asignar**:
+
+- Superadmin ve todas las cuentas pendientes, incluidas las que todavía no tienen país.
+- Líderes y vendedores activos ven las pendientes del país que tienen asignado.
+- Android solicita confirmar México o Chile. No se infiere el país del correo, GPS, IP ni metadatos editables de Clerk. El país queda pendiente hasta la confirmación; las instalaciones anteriores necesitan actualizarse para enviarla.
+- Un vendedor pulsa **Asignar a cartera** y confirma su propia cartera. El líder puede elegir su cartera o un vendedor de su equipo del mismo país. El superadmin puede elegir su cartera o un miembro activo del país correspondiente.
+- Las asignaciones se serializan por cuenta. El primer vendedor que confirma obtiene la cuenta; otro recibe `ACCOUNT_ALREADY_ASSIGNED`. Reintentar para el mismo responsable devuelve la misma ficha.
+- Las cuentas asignadas desaparecen del listado de pendientes y se consultan en la cartera. Importar o asignar nunca activa Premium ni crea ventas. Los clientes ya creados manualmente conservan sus asignaciones y ventas; no se generan fichas adicionales para ellos.
+- El listado tiene búsqueda y paginación de 100 en 100, y se actualiza cada minuto mientras está abierto. La búsqueda del formulario también se aplica a los registros pendientes. El correo importado se refresca sin cambiar ventas ni asignaciones.
+
+Capturas del nuevo panel con cuentas sintéticas, sin datos de usuarios reales: [escritorio](images/admin-registered-accounts.png) y [móvil](images/admin-registered-accounts-mobile.png).
+
+### Despliegue paso a paso
+
+1. Publicar estos cambios del servidor y del admin. En Dokploy, en el servicio **server → Environment**, añadir `CLERK_SECRET_KEY` con la secret key de Production obtenida en **Clerk → API keys**. No compartirla en capturas ni en el chat. Conservar `MARKET_ENABLED=true` y la configuración JWT existente.
+2. Hacer redeploy del server. La migración aditiva Flyway `V8__registered_accounts.sql` se ejecuta al iniciar: crea una tabla y su índice, sin borrar clientes ni ventas. Respaldar la base de datos con el procedimiento habitual antes del despliegue.
+3. Hacer redeploy del admin y de la landing (el aviso de privacidad explica la sincronización comercial). Abrir **Clientes y cuentas** como superadmin y comprobar la hora de última sincronización. Si aparece error, comprobar que la clave sea de la instancia correcta y permita lectura de usuarios; no mostrar respuestas privadas de Clerk.
+4. Preparar una nueva versión Android con código de versión superior al publicado y distribuirla por la pista de prueba. No se ha generado un AAB final como parte de este cambio.
+5. Entrar con una cuenta existente y otra nueva, confirmar su país, y reabrir Premium o pulsar **Actualizar acceso de mi cuenta** si no había conexión. Comprobar su aparición en el admin, filtrado por país y asignación a cartera. Probar que un vendedor de otro país no las ve.
+
+La importación de cuentas existentes puede completarse sin una nueva compilación; la confirmación de país desde Android requiere esta actualización. No hace falta configurar un webhook en Clerk: este flujo usa su API de lectura. El estado de sincronización se muestra únicamente al superadmin. No se eliminan cuentas del servidor automáticamente cuando desaparecen de Clerk; la eliminación integral de cuenta debe tratar también esta tabla y las obligaciones de conservación comercial.
 
 ## Operación desde el panel
 
@@ -46,6 +72,10 @@ El panel registra cobros externos en efectivo, tarjeta, transferencia u otra pla
 | POST | `/v1/admin/commerce/sales/{id}/void` | Anular dentro del alcance; motivo obligatorio |
 | GET | `/v1/admin/commerce/audit?before=...` | Auditoría superadmin; 50 registros por página |
 | GET | `/v1/account/access` | Vigencia manual exclusivamente de la cuenta autenticada |
+| PUT | `/v1/account/profile` | Confirmar país de la cuenta autenticada: `{"country":"MX"}`; no acepta subject, roles ni vendedor |
+| GET | `/v1/admin/commerce/registrations?search=...&before=...` | Cuentas pendientes según país/rango; respuesta `items`, `nextBefore` |
+| GET | `/v1/admin/commerce/registrations/sync` | Estado de importación; solo superadmin |
+| POST | `/v1/admin/commerce/registrations/{subject}/assign` | Asignar cuenta: `{"seller":"user_..."}`; valida equipo/país y no duplica clientes |
 
 Crear cliente:
 

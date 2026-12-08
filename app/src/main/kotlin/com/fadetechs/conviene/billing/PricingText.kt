@@ -8,7 +8,18 @@ internal enum class Recurrence { INFINITE, FINITE, ONCE, UNKNOWN }
  * how many billing cycles it lasts and whether it recurs.
  */
 internal data class PricePhase(val formattedPrice: String, val billingPeriod: String, val priceAmountMicros: Long,
-    val billingCycleCount: Int, val recurrence: Recurrence)
+    val billingCycleCount: Int, val recurrence: Recurrence, val currencyCode: String = "")
+
+/** Compare ordinary renewal prices, never free trials or introductory discounts. */
+internal fun annualSavingsPercent(monthly: List<PricePhase>, annual: List<PricePhase>): Int? {
+    val month = monthly.lastOrNull { it.recurrence == Recurrence.INFINITE && it.billingPeriod == "P1M" } ?: return null
+    val year = annual.lastOrNull { it.recurrence == Recurrence.INFINITE && it.billingPeriod == "P1Y" } ?: return null
+    if(month.currencyCode.isBlank() || month.currencyCode != year.currencyCode || month.priceAmountMicros <= 0 || year.priceAmountMicros <= 0) return null
+    val twelveMonths = month.priceAmountMicros.toBigDecimal().multiply(java.math.BigDecimal(12))
+    val saving = twelveMonths.subtract(year.priceAmountMicros.toBigDecimal())
+    if(saving.signum() <= 0) return null
+    return saving.multiply(java.math.BigDecimal(100)).divide(twelveMonths,0,java.math.RoundingMode.DOWN).intValueExact().takeIf { it>0 }
+}
 
 private val isoPeriod = Regex("^P(\\d+)([DWMY])$")
 private val units = mapOf("D" to ("día" to "días"), "W" to ("semana" to "semanas"), "M" to ("mes" to "meses"), "Y" to ("año" to "años"))

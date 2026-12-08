@@ -19,11 +19,16 @@ import com.clerk.ui.auth.AuthView
 import com.clerk.api.Clerk
 import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.auth.AccountSession
+import com.fadetechs.conviene.core.Country
+import com.fadetechs.conviene.data.OwnerScope
+import com.fadetechs.conviene.data.accountOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable internal fun AccountGate(session: AccountSession, content: @Composable () -> Unit) {
     val account by session.account.collectAsStateWithLifecycle()
+    val confirmedCountry by session.prefs.accountCountry.collectAsStateWithLifecycle(initialValue = null)
     val pending by session.pendingAccount.collectAsStateWithLifecycle()
     val error by session.error.collectAsStateWithLifecycle()
     val clerkReady by Clerk.isInitialized.collectAsStateWithLifecycle()
@@ -53,7 +58,32 @@ import kotlinx.coroutines.launch
                     }
                 }
             }
-            account != null -> key(account) { content() }
+            account != null -> key(account) {
+                content()
+                if(confirmedCountry == null) {
+                    var country by remember { mutableStateOf(Country.MX) }
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Confirma tu país") },
+                        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Usaremos tu país para que el equipo comercial correspondiente pueda atender tu cuenta. No consultamos tu ubicación GPS.")
+                            Country.entries.forEach { option ->
+                                OutlinedButton(onClick = { country=option }, modifier=Modifier.fillMaxWidth()) {
+                                    Text("${if(country==option) "✓ " else ""}${if(option==Country.MX) "México" else "Chile"}")
+                                }
+                            }
+                        } },
+                        confirmButton = { TextButton(onClick = {
+                            val owner=account?.let(::accountOwner) ?: return@TextButton
+                            scope.launch {
+                                try { withContext(OwnerScope(owner)) { session.prefs.confirmAccountCountry(country) } }
+                                catch(e:CancellationException) { throw e }
+                                catch(_:Exception) { session.error.value="No se pudo guardar tu país. Vuelve a intentar." }
+                            }
+                        }) { Text("Confirmar país") } }
+                    )
+                }
+            }
             BuildConfig.CLERK_PUBLISHABLE_KEY.isBlank() -> Column(
                 Modifier.safeDrawingPadding().padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)

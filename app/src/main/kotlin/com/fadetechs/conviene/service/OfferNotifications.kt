@@ -21,7 +21,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Experimental debug messaging bridge. The car host decides visibility and available actions. */
+/** Opt-in offer alerts. The car host decides visibility and available actions. */
 @Singleton class OfferNotifications @Inject constructor(@ApplicationContext private val context: Context, private val radar: Radar) {
     private data class Entry(val ticket: OfferActionTicket, var dismissed: Boolean = false)
     private val entries = linkedMapOf<String, Entry>()
@@ -30,7 +30,7 @@ import javax.inject.Singleton
     internal var acceptanceHandler: ((OfferActionTicket) -> Unit)? = null
 
     fun update(values: List<Evaluation>, currentOwner: String, enabled: Boolean) {
-        if (!BuildConfig.DEBUG || !enabled || currentOwner == "legacy") { clear(); return }
+        if (!enabled || currentOwner == "legacy") { clear(); return }
         if (owner != currentOwner) { clear(); owner = currentOwner }
         val shown = values.take(20)
         val ids = shown.map { it.offer.id }.toSet()
@@ -49,7 +49,7 @@ import javax.inject.Singleton
     private fun canNotify() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun channel() {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Ofertas de viaje · Android Auto (pruebas)", NotificationManager.IMPORTANCE_HIGH).apply {
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Ofertas de viaje · Android Auto", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Avisos del asistente Conviene. La presentación en el auto depende de Android Auto."
             setSound(null, null) // RadarService already owns the three verdict sounds.
             enableVibration(false)
@@ -68,7 +68,7 @@ import javax.inject.Singleton
         if (!canNotify() || entry.dismissed) return
         val ticket = entry.ticket
         val value = ticket.evaluation
-        val actionable = !value.offer.simulated && value.offer.platform == Platform.DIDI && value.level != Level.UNKNOWN
+        val actionable = BuildConfig.DEBUG && !value.offer.simulated && value.offer.platform == Platform.DIDI && value.level != Level.UNKNOWN
         val summary = offerNotificationText(value)
         val title = "${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()} · ${value.offer.platform.label}"
         val assistant = Person.Builder().setName("Asistente Conviene").setKey("conviene-assistant").setBot(true).build()
@@ -98,7 +98,7 @@ import javax.inject.Singleton
     }
 
     internal fun receive(intent: Intent) {
-        if (!BuildConfig.DEBUG || intent.action !in setOf(ACCEPT, REPLY, READ)) return
+        if (intent.action !in setOf(ACCEPT, REPLY, READ)) return
         val token = intent.getStringExtra(TOKEN) ?: return
         val entry = entries.values.singleOrNull { it.ticket.token == token } ?: return
         val reply = if(intent.action == REPLY) RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_TEXT) else null
@@ -107,6 +107,8 @@ import javax.inject.Singleton
             manager.cancel(tag(entry.ticket.evaluation.offer.id), ID)
             return
         }
+        // Release supports reading/dismissing alerts, never requesting a click in another app.
+        if (!BuildConfig.DEBUG) return
         if (intent.action == REPLY && !isAcceptReply(reply)) {
             finish(entry.ticket, "No se aceptó. La respuesta debe ser: aceptar viaje")
             return

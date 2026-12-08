@@ -29,8 +29,8 @@ android {
         applicationId = "com.fadetechs.conviene"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").getOrElse("2").toInt()
-        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.1")
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("3").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.2")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
@@ -85,7 +85,10 @@ dependencies {
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
-    implementation("com.clerk:clerk-android-ui:0.1.5")
+    implementation("com.clerk:clerk-android-ui:0.1.5") {
+        // Clerk UI does not reference this transitive SDK; Conviene has no advertising features.
+        exclude(group = "com.google.android.libraries.ads.mobile.sdk", module = "ads-mobile-sdk")
+    }
     ksp("androidx.room:room-compiler:2.7.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("com.google.dagger:hilt-android:2.57.2")

@@ -224,6 +224,10 @@ import kotlin.coroutines.resume
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { reject("no se pudo verificar o pulsar el botón") }
     }
-    override fun onInterrupt() { debounce?.cancel(); if(radar.active.value) radar.stop("Accesibilidad interrumpida; vuelve a iniciar el detector") }
+    override fun onInterrupt() {
+        debounce?.cancel()
+        // Interrupting accessibility feedback does not necessarily disconnect the service.
+        if(radar.active.value) radar.ocrStatus.value = "Lectura interrumpida temporalmente; esperando la siguiente pantalla"
+    }
     override fun onDestroy() { if(offerNotifications.acceptanceHandler === acceptFromNotification) offerNotifications.acceptanceHandler = null; scope.cancel(); radar.nativeCaptureAvailable.value = false; if(radar.active.value) radar.stop("Accesibilidad desconectada; vuelve a conceder el permiso"); super.onDestroy() }
 }

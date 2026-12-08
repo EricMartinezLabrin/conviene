@@ -113,6 +113,8 @@ fun main() {
     val packageName = "com.fadetechs.conviene"
     // Validate external configuration before opening pools or initializing persistent tables.
     val appRelease = configuredAppRelease(settings)
+    val directoryKey = if(marketEnabled) settings.value("CLERK_SECRET_KEY") else null
+    require(directoryKey==null || directoryKey.startsWith("sk_live_")) { "CLERK_SECRET_KEY must belong to the production Clerk instance" }
     val auth = if(billingEnabled) PubSubAuth(env("PUBSUB_AUDIENCE"),env("PUBSUB_SERVICE_ACCOUNT")) else null
     val play = if(billingEnabled) GooglePlay(packageName,settings.value("GOOGLE_APPLICATION_CREDENTIALS")) else null
     val clerk = if(marketEnabled) MarketAuth(env("CLERK_ISSUER"),settings.value("CLERK_AUDIENCE"),envSet("CLERK_AUTHORIZED_PARTIES"),envSet("CLERK_ADMIN_SUBJECTS"),envSet("CLERK_VIEWER_SUBJECTS")) else null
@@ -120,16 +122,19 @@ fun main() {
     val store = if(billingEnabled) PurchaseStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD")).also {it.initialize()} else null
     val market = ids?.let {MarketStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD"),it).also { db->db.initialize() }}
     val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
+    val commerce=market?.let(::CommerceStore)
+    val directory=commerce?.let { db -> directoryKey?.let { key ->
+        ClerkDirectory(key,db).also { it.start() }
+    } }
     val server = embeddedServer(Netty, port = port, host = host) {
         subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled)
         appUpdateApi(appRelease)
         playCatalogApi(play?.let { PlayCatalog(it::catalogRequest) }, clerk?.let { it::authenticate })
         if(market!=null && clerk!=null) {
-            val commerce = CommerceStore(market)
             marketApi(market,clerk::authenticate,envSet("ADMIN_ORIGINS"),commerce)
-            commerceApi(commerce,clerk::authenticate)
+            commerceApi(checkNotNull(commerce),clerk::authenticate,directory)
         }
     }
-    Runtime.getRuntime().addShutdownHook(Thread { jobs?.close(); server.stop(1000, 3000); market?.close(); store?.close() })
+    Runtime.getRuntime().addShutdownHook(Thread { directory?.close(); jobs?.close(); server.stop(1000, 3000); market?.close(); store?.close() })
     server.start(wait = true)
 }

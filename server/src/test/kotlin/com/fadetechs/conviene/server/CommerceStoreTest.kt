@@ -45,7 +45,7 @@ class CommerceStoreTest {
             assertTrue(commerce.customers(root,query).any {it.id==client.id})
             assertTrue(commerce.customers(mx,query).any {it.id==client.id})
             assertTrue(commerce.customers(seller,query).any {it.id==client.id})
-            assertFalse(commerce.customers(other,query).any {it.id==client.id})
+            assertTrue(commerce.customers(other,query).any {it.id==client.id}) // Country leaders can view MX clients.
             assertFalse(commerce.customers(direct,query).any {it.id==client.id})
         }
         assertTrue(commerce.customers(seller,"%").isEmpty())
@@ -65,9 +65,9 @@ class CommerceStoreTest {
         assertTrue(report(direct).sales.any {it.id==superSale.id})
         assertFalse(report(direct).sales.any {it.id==ownSale.id || it.id==rivalSale.id})
         assertTrue(commerce.customers(direct,superClient.subject).any {it.id==superClient.id})
-        assertTrue(commerce.customers(mx,superClient.subject).isEmpty())
+        assertTrue(commerce.customers(mx,superClient.subject).any { it.id==superClient.id })
         assertTrue(commerce.customerAccess(direct,superClient.id).active)
-        assertFailsWith<MarketFailure> {commerce.customerAccess(mx,superClient.id)}
+        assertTrue(commerce.customerAccess(mx,superClient.id).active)
         assertFailsWith<MarketFailure> {commerce.auditPage(mx,Long.MAX_VALUE)}
         assertFailsWith<MarketFailure> {commerce.recordSale(mx,input(superClient))}
         assertFailsWith<MarketFailure> {commerce.void(direct,superSale.id,"No tengo permiso para anular esto")}
@@ -90,6 +90,55 @@ class CommerceStoreTest {
         assertFailsWith<MarketFailure>{commerce.recordSale(root,giftInput.copy(days=20))}
         commerce.void(root,paid.id,"Venta anulada sin devolución automática")
         assertFalse(commerce.entitlement(client.subject).active)
+    }
+    @Test fun registeredAccountsWaitForCountryAndKeepConfirmedCountryWhenClerkUpdates() {
+        val account="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(account,"Registro nuevo","new@example.test",123))
+        assertNull(commerce.registeredAccounts(root,account).items.single().country)
+        assertTrue(commerce.registeredAccounts(seller,account).items.isEmpty())
+        assertFailsWith<MarketFailure> {commerce.assignAccount(root,account,seller.subject)}
+        commerce.confirmCountry(MarketPrincipal(account,"driver"),Country.MX)
+        commerce.syncAccount(ClerkAccount(account,"Nombre actualizado","updated@example.test",123))
+        val visible=commerce.registeredAccounts(seller,account).items.single()
+        assertEquals(Country.MX,visible.country);assertEquals("Nombre actualizado",visible.name)
+        assertTrue(commerce.registeredAccounts(other,account).items.isNotEmpty())
+        val chile=MarketPrincipal("user_chiledirectory","driver")
+        commerce.saveStaff(root,StaffMember(chile.subject,"Chile","LEADER",Country.CL,root.subject))
+        assertTrue(commerce.registeredAccounts(chile,account).items.isEmpty())
+        assertFailsWith<MarketFailure> {commerce.assignAccount(chile,account,chile.subject)}
+        assertFailsWith<MarketFailure> {commerce.assignAccount(seller,account,direct.subject)}
+        assertFailsWith<MarketFailure> {commerce.assignAccount(mx,account,direct.subject)}
+        val assigned=commerce.assignAccount(mx,account,seller.subject)
+        assertEquals(assigned,commerce.assignAccount(mx,account,seller.subject))
+        assertTrue(commerce.registeredAccounts(root,account).items.isEmpty())
+        assertTrue(commerce.customers(seller,account).any {it.id==assigned.id})
+        assertFalse(commerce.entitlement(account).active)
+        assertFailsWith<MarketFailure> {commerce.assignAccount(root,account,direct.subject)}
+        assertFailsWith<MarketFailure> {customer(direct,subject=account)}
+    }
+    @Test fun competingSellersCannotClaimTheSameRegistration() {
+        val account="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(account,"Concurrente","",123))
+        commerce.confirmCountry(MarketPrincipal(account,"driver"),Country.MX)
+        val executor=Executors.newFixedThreadPool(2)
+        try {
+            val results=listOf(seller,direct).map { who -> executor.submit<Boolean> {
+                try { commerce.assignAccount(who,account,who.subject);true }
+                catch(e:MarketFailure) { assertEquals("ACCOUNT_ALREADY_ASSIGNED",e.code);false }
+            } }.map { it.get() }
+            assertEquals(1,results.count {it})
+            assertEquals(1,commerce.customers(root,account).size)
+        } finally {executor.shutdownNow()}
+    }
+    @Test fun registrationPaginationHandlesEqualTimestampsWithoutSkippingAccounts() {
+        val prefix=UUID.randomUUID().toString().replace("-","")
+        repeat(103) { commerce.syncAccount(ClerkAccount("user_${prefix}$it","Pagination $prefix","",123)) }
+        val first=commerce.registeredAccounts(root,prefix)
+        assertEquals(100,first.items.size);assertNotNull(first.nextBefore)
+        val second=commerce.registeredAccounts(root,prefix,first.nextBefore)
+        assertEquals(3,second.items.size)
+        assertEquals(103,(first.items+second.items).map {it.subject}.distinct().size)
+        assertFailsWith<IllegalArgumentException> {commerce.registeredAccounts(root,"","invalid")}
     }
     @Test fun hierarchyAndAnalyticsCannotBeEscalated() {
         val filter=AnalyticsFilter(Country.MX,Platform.UBER,MarketMetric.OFFER_PER_KM,0,1000)
@@ -144,6 +193,10 @@ class CommerceStoreTest {
             marketApi(market,authenticate,commerce=commerce);commerceApi(commerce,authenticate)
         }
         assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/sales").status)
+        assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/registrations").status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/commerce/registrations/sync"){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.OK,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"MX"}""")}.status)
+        assertEquals(HttpStatusCode.BadRequest,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"US"}""")}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/account/access"){bearerAuth("seller")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/health"){bearerAuth("viewer-leader")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.post("/v1/analytics/query"){bearerAuth("leader");contentType(ContentType.Application.Json);setBody("""{"country":"CL","platform":"UBER","metric":"OFFER_PER_KM","from":0,"until":1000}""")}.status)

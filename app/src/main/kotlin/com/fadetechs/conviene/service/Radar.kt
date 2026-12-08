@@ -19,12 +19,24 @@ import javax.inject.Singleton
 
 @Singleton class Radar @Inject constructor(private val prefs: Preferences, private val ledger: LedgerRepository) {
     val active = MutableStateFlow(false)
+    val starting = MutableStateFlow(false)
     val evaluations = MutableStateFlow<List<ScreenEvaluation>>(emptyList())
     val message = MutableStateFlow("Detector detenido")
     val foregroundPackage = MutableStateFlow<String?>(null)
     val capturing = MutableStateFlow(false)
     val nativeCaptureAvailable = MutableStateFlow(false)
     val ocrStatus = MutableStateFlow("OCR sin iniciar")
+    internal val notificationTitle = combine(active, starting, evaluations) { enabled, pending, values ->
+        when {
+            pending -> "Conviene: iniciando"
+            enabled -> "Conviene: detector activo"
+            values.any { it.evaluation.offer.simulated } -> "Conviene: simulación"
+            else -> null
+        }
+    }.distinctUntilChanged()
+    fun beginStart(): Boolean = starting.compareAndSet(false, true).also { accepted ->
+        if(accepted) message.value = "Iniciando radar…"
+    }
     val overlayBounds = MutableStateFlow<List<ScreenBounds>>(emptyList())
     var overlayStableUntil = 0L
         internal set
@@ -110,7 +122,11 @@ import javax.inject.Singleton
         if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
     }
     fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); dismissed.clear() }
-    fun stop(reason: String = "Detector detenido") { active.value = false; clear(); message.value = reason; foregroundPackage.value = null }
+    fun stop(reason: String = "Detector detenido") {
+        // Publish the reason before observers react to the stopped state and destroy the service.
+        message.value = reason; active.value = false; starting.value = false; clear(); foregroundPackage.value = null
+        android.util.Log.i("ConvieneRadar", "Radar detenido: $reason")
+    }
 }
 
 fun notification(context: Context, channel: String, title: String, stopClass: Class<out Service>, stopAction: String = "STOP"): Notification {
@@ -132,6 +148,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     private val sounds by lazy { OfferSounds(this, scope) }
     private var startJob: Job? = null
     private var observing = false
+    private var latestStartId = 0
     override fun onCreate() {
         super.onCreate()
         // Android requires foreground promotion immediately, before async validation completes.
@@ -149,14 +166,11 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                 .collect { (values, enabled) -> sounds.update(values.map { it.evaluation }, enabled) }
         }
         scope.launch {
-            combine(radar.active, radar.evaluations) { active, evaluations ->
-                when {
-                    active -> "Conviene: detector activo"
-                    evaluations.any { it.evaluation.offer.simulated } -> "Conviene: simulación"
-                    else -> null
+            radar.notificationTitle.collect { title ->
+                if(title == null) {
+                    // A queued idle emission must not stop a newer start request.
+                    if(!radar.active.value && !radar.starting.value && radar.evaluations.value.none { it.evaluation.offer.simulated }) finishSession()
                 }
-            }.distinctUntilChanged().collect { title ->
-                if(title == null) finishSession()
                 else getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,
                     notification(this@RadarService, "radar", title, RadarService::class.java))
             }
@@ -193,8 +207,10 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         } }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when(intent?.action) {
             ACTION_START, ACTION_SIMULATE -> {
+                radar.starting.value = true
                 startJob?.cancel()
                 startJob = scope.launch {
                     try {
@@ -212,6 +228,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                             if(!radar.active.value) radar.message.value = "Simulación; no se registra en finanzas"
                             radar.simulate()
                         }
+                        radar.starting.value = false
                         observeSession()
                     } catch(e: CancellationException) { throw e }
                     catch(e: Exception) {
@@ -225,13 +242,12 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         return START_NOT_STICKY
     }
     private fun finishSession() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if(stopSelfResult(latestStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
     override fun onDestroy() {
         offerNotifications.clear()
         sounds.stop()
-        val reason = if(radar.active.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
+        val reason = if(radar.active.value || radar.starting.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
         radar.stop(reason)
         stopForeground(STOP_FOREGROUND_REMOVE)
         overlay.hide(); stopService(Intent(this, CaptureService::class.java)); scope.cancel(); super.onDestroy()

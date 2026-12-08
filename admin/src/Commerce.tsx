@@ -61,6 +61,9 @@ type Customer = {
   phone: string;
   seller: string;
 };
+type RegisteredAccount = { subject: string; name: string; email: string; country: string | null; createdAt: number };
+type RegistrationsPage = { items: RegisteredAccount[]; nextBefore?: string | null };
+type DirectorySync = { configured: boolean; running: boolean; lastSuccess?: number | null; error?: string | null };
 type Sale = {
   id: string;
   customer: string;
@@ -269,6 +272,9 @@ function CommercePanel({
   const [customers, setCustomers] = useState<Customer[]>([]),
     [team, setTeam] = useState<Staff[]>([]),
     [report, setReport] = useState<Report | null>(null);
+  const [registrations, setRegistrations] = useState<RegistrationsPage>({ items: [] });
+  const [directorySync, setDirectorySync] = useState<DirectorySync | null>(null);
+  const [assignment, setAssignment] = useState<{ account: RegisteredAccount; seller: string } | null>(null);
   const [access, setAccess] = useState<
     Record<string, { active: boolean; expiresAt: number }>
   >({});
@@ -332,6 +338,13 @@ function CommercePanel({
         `/v1/admin/commerce/customers?search=${encodeURIComponent(search)}`,
       ),
     );
+    await loadRegistrations();
+  }
+  async function loadRegistrations(before?: string) {
+    const params = new URLSearchParams({ search, ...(before ? { before } : {}) });
+    const next = await api<RegistrationsPage>(`/v1/admin/commerce/registrations?${params}`);
+    setRegistrations(previous => before ? { ...next, items: [...previous.items, ...next.items] } : next);
+    if (actor.role === "SUPERADMIN") setDirectorySync(await api<DirectorySync>("/v1/admin/commerce/registrations/sync"));
   }
   function reportPath(before?: string) {
     const p = new URLSearchParams({
@@ -362,6 +375,11 @@ function CommercePanel({
   useEffect(() => {
     void action(load);
   }, [api]);
+  useEffect(() => {
+    if (page !== "customers") return;
+    const timer = window.setInterval(() => { void loadRegistrations().catch(() => setError("No se pudo actualizar el listado de registros.")); }, 60000);
+    return () => window.clearInterval(timer);
+  }, [api, page, search]);
   function reviewSale() {
     if (
       !sale.customer ||
@@ -891,8 +909,24 @@ function CommercePanel({
               </Button>
             }
           />
+          <Panel title="Cuentas registradas sin asignar" eyebrow="registros de la app" tone="lilac">
+            <Typography sx={{ mb: 2 }}>Las cuentas con país confirmado aparecen al equipo de ese país. Asignar una cuenta la incorpora a una cartera; no activa Premium ni registra una venta.</Typography>
+            {directorySync && !directorySync.configured && <Alert severity="warning">Falta configurar CLERK_SECRET_KEY en el servidor para importar las cuentas existentes y sincronizar nuevos registros.</Alert>}
+            {directorySync?.error && <Alert severity="warning">No se pudo sincronizar con Clerk. Se conserva el último listado; revisa la credencial del servidor.</Alert>}
+            {directorySync?.configured && <Typography variant="body2">{directorySync.running ? "Sincronizando con Clerk…" : directorySync.lastSuccess ? `Última sincronización: ${dateTime(directorySync.lastSuccess)}` : "Esperando la primera sincronización con Clerk…"}</Typography>}
+            <Button disabled={busy} onClick={() => void action(() => loadRegistrations())}>Actualizar registros</Button>
+            {registrations.items.length ? <div className="table-wrap"><Table className="data-table" aria-label="Cuentas registradas sin asignar">
+              <TableHead><TableRow>{["Cuenta", "País", "Acciones"].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+              <TableBody>{registrations.items.map(account => <TableRow key={account.subject}>
+                <TableCell>{account.name || "Cuenta de Conviene"}<br />{account.email}<br /><span className="table-secondary">{account.subject}</span></TableCell>
+                <TableCell>{account.country ?? "Pendiente de confirmar en la app"}</TableCell>
+                <TableCell><Button disabled={busy || !account.country} onClick={() => setAssignment({ account, seller: actor.subject })}>Asignar a cartera</Button></TableCell>
+              </TableRow>)}</TableBody>
+            </Table></div> : <Typography>No hay cuentas pendientes de asignación en este ámbito.</Typography>}
+            {registrations.nextBefore && <Button disabled={busy} onClick={() => void action(() => loadRegistrations(registrations.nextBefore!))}>Cargar más registros</Button>}
+          </Panel>
           <Panel
-            title="Tu cartera"
+            title={actor.role === "LEADER" ? "Clientes de tu país y cartera" : "Tu cartera"}
             eyebrow="hasta 100 resultados por búsqueda"
             tone="lilac"
           >
@@ -1264,6 +1298,26 @@ function CommercePanel({
           <Button disabled={busy} onClick={() => setSaleOpen(false)}>
             Cerrar
           </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={assignment !== null} onClose={() => { if(!busy) setAssignment(null); }} fullWidth maxWidth="sm">
+        <DialogTitle>Asignar cuenta a una cartera</DialogTitle>
+        <DialogContent>
+          {error && <Alert severity="error">{error}</Alert>}
+          <Typography sx={{ mb: 2 }}>{assignment?.account.name || assignment?.account.subject} · {assignment?.account.country}</Typography>
+          <TextField select fullWidth label="Responsable comercial" value={assignment?.seller ?? ""} disabled={busy} onChange={event => setAssignment(value => value ? { ...value, seller: event.target.value } : null)}>
+            <MenuItem value={actor.subject}>Mi cartera</MenuItem>
+            {team.filter(member => member.active && member.country === assignment?.account.country && member.subject !== actor.subject).map(member => <MenuItem key={member.subject} value={member.subject}>{member.name} · {roleNames[member.role as keyof typeof roleNames] ?? member.role}</MenuItem>)}
+          </TextField>
+          <Typography sx={{ mt: 2 }}>Esta asignación no cambia ventas anteriores ni concede acceso Premium.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setAssignment(null)}>Cancelar</Button>
+          <Button disabled={busy || !assignment?.seller} onClick={() => void action(async () => {
+            if(!assignment) return;
+            await api(`/v1/admin/commerce/registrations/${encodeURIComponent(assignment.account.subject)}/assign`, "POST", { seller: assignment.seller });
+            setAssignment(null); await loadCustomers(); setNotice("Cuenta asignada a la cartera seleccionada.");
+          })}>Confirmar asignación</Button>
         </DialogActions>
       </Dialog>
       <Dialog

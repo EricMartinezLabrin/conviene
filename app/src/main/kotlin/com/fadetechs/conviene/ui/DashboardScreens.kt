@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fadetechs.conviene.BuildConfig
@@ -102,19 +105,25 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun RadarScreen(vm: AppViewModel, config: DriverConfig, ledger: Ledger, entitlement: Entitlement, settings: () -> Unit, edit: (Editor) -> Unit,
     overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit) {
-    val active by vm.radar.active.collectAsStateWithLifecycle()
-    val message by vm.radar.message.collectAsStateWithLifecycle()
-    val evaluations by vm.radar.evaluations.collectAsStateWithLifecycle()
-    val capturing by vm.radar.capturing.collectAsStateWithLifecycle()
-    val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle()
-    val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle()
-    val consent by vm.screenReadingConsent.collectAsStateWithLifecycle()
-    val offerSounds by vm.prefs.offerSounds.collectAsStateWithLifecycle(initialValue=true)
-    val offerCarAlerts by vm.prefs.offerCarAlerts.collectAsStateWithLifecycle(initialValue=false)
+    // The radar belongs to the foreground service, not to a navigation transition.
+    // A visible destination can retain an inactive back-stack lifecycle after navigation.
+    val radarLifecycle = LocalActivity.current as? LifecycleOwner ?: LocalLifecycleOwner.current
+    val active by vm.radar.active.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val starting by vm.radar.starting.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val message by vm.radar.message.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val evaluations by vm.radar.evaluations.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val capturing by vm.radar.capturing.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val consent by vm.screenReadingConsent.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val offerSounds by vm.prefs.offerSounds.collectAsStateWithLifecycle(initialValue=true,lifecycleOwner=radarLifecycle)
+    val offerCarAlerts by vm.prefs.offerCarAlerts.collectAsStateWithLifecycle(initialValue=false,lifecycleOwner=radarLifecycle)
     val context=LocalContext.current
     var permissionSheet by rememberSaveable {mutableStateOf(false)}
+    var contributionSheet by rememberSaveable {mutableStateOf(false)}
+    val contribution by vm.prefs.marketConsent.collectAsStateWithLifecycle(initialValue=ContributionConsent(false,null),lifecycleOwner=radarLifecycle)
     var permissionRevision by remember {mutableIntStateOf(0)}
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME){permissionRevision++}
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME,lifecycleOwner=radarLifecycle){permissionRevision++}
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
     LaunchedEffect(Unit){while(true){delay(1000);now=System.currentTimeMillis()}}
     val overlayAllowed=remember(permissionRevision,permissionSheet){Settings.canDrawOverlays(context)}
@@ -135,12 +144,13 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         val pulse=if(active){val transition=rememberInfiniteTransition(label="Radar");val alpha by transition.animateFloat(.35f,1f,infiniteRepeatable(tween(1200),RepeatMode.Reverse),label="Estado");alpha}else 1f
                         Box(Modifier.size(8.dp).alpha(pulse).background(if(active)AppColors.green else AppColors.muted,RoundedCornerShape(50)))
-                        Text(if(active)"Radar escuchando" else "Radar en pausa",style=MaterialTheme.typography.titleMedium)
+                        Text(if(starting) "Iniciando radar…" else if(active)"Radar escuchando" else "Radar en pausa",style=MaterialTheme.typography.titleMedium)
                     }
-                    Text(when {active->"Analizando ofertas visibles";!entitlement.permitsAnalysis(System.currentTimeMillis())->"Acceso pendiente · abre Premium";else->"Listo para tu próxima oferta"},style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                    Text(when {starting->"Comprobando permisos y acceso";active->"Analizando ofertas visibles";message!="Detector detenido"->message;!entitlement.permitsAnalysis(System.currentTimeMillis())->"Acceso pendiente · abre Premium";else->"Listo para tu próxima oferta"},style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
-                FilledIconButton({if(active)vm.stopRadar()else vm.startRadar()},enabled=config.configured,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
-                    Icon(if(active)Icons.Default.Stop else Icons.Default.PlayArrow,if(active)"Detener radar" else "Iniciar radar",Modifier.size(34.dp))
+                FilledIconButton({if(active)vm.stopRadar()else vm.startRadar()},enabled=config.configured && !starting,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
+                    if(starting) CircularProgressIndicator(Modifier.size(28.dp),strokeWidth=2.dp)
+                    else Icon(if(active)Icons.Default.Stop else Icons.Default.PlayArrow,if(active)"Detener radar" else "Iniciar radar",Modifier.size(34.dp))
                 }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -149,7 +159,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 StatePill("${if(noticesAllowed)"✓" else "!"} Avisos",if(noticesAllowed)AppColors.green else AppColors.orange)
                 TextButton({permissionSheet=true},Modifier.testTag("permissions_entry")){Text("Permisos")}
             }
-            ActionButton({vm.startRadar(true)},Modifier.fillMaxWidth(),config.configured){Text("Probar tarjeta flotante (Simular oferta)")}
+            ActionButton({vm.startRadar(true)},Modifier.fillMaxWidth(),config.configured && !starting){Text("Probar tarjeta flotante (Simular oferta)")}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("Sonidos del semáforo",style=MaterialTheme.typography.titleSmall)
@@ -158,16 +168,15 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 Switch(checked=offerSounds,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferSounds(enabled)}},modifier=Modifier.semantics {contentDescription="Sonidos del semáforo"})
             }
             if(!config.configured) TextButton(settings){Text("Configurar vehículo y metas")}
-            if(BuildConfig.DEBUG) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Avisos Android Auto · pruebas",style=MaterialTheme.typography.titleSmall)
-                        Text("Permite solicitar un toque en Aceptar de DiDi desde el aviso o respondiendo «aceptar viaje». Nunca acepta por sí solo. La visibilidad en el auto depende de Android Auto.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
-                    }
-                    Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos Android Auto de pruebas"})
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Avisos Android Auto",style=MaterialTheme.typography.titleSmall)
+                    Text(if(BuildConfig.DEBUG) "Permite solicitar un toque en Aceptar de DiDi desde el aviso o respondiendo «aceptar viaje». Nunca acepta por sí solo. La visibilidad en el auto depende de Android Auto."
+                        else "Recibe avisos con la rentabilidad de las ofertas. Permite las notificaciones de Conviene y los avisos de mensajes en Android Auto. La visibilidad depende del auto.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
+                Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos Android Auto"})
             }
-            if(message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
+            if(active && message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
         }
         ContentCard {
             Text("Meta diaria",style=MaterialTheme.typography.titleSmall)
@@ -223,7 +232,19 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
             Text(if(nativeCapture)"Captura por accesibilidad habilitada" else "Alternativa: sesión OCR manual",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             if(consent)OutlinedButton({vm.revokeScreenReadingConsent()},Modifier.fillMaxWidth().testTag("revoke_screen_reading")){Text("Retirar consentimiento de lectura")}
             else StatePill("Aviso de lectura pendiente",AppColors.orange)
+            HorizontalDivider(color=AppColors.line)
+            Text("Compartir estadísticas · opcional",style=MaterialTheme.typography.titleMedium)
+            Text("Ayuda a elaborar referencias del mercado por ciudad. El radar y tus finanzas funcionan aunque no compartas datos.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+            ActionButton({permissionSheet=false;contributionSheet=true},Modifier.fillMaxWidth().testTag("contribution_permissions")) {
+                Text(if(contribution.enabled) "Administrar datos compartidos" else "Revisar datos y decidir")
+            }
+            Text(if(contribution.enabled) "Estadísticas compartidas: activadas" else "Estadísticas compartidas: desactivadas",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             PrivacyPolicyLink(vm)
+        }
+    }
+    if(contributionSheet) ModalBottomSheet(onDismissRequest={contributionSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
+        Box(Modifier.fillMaxHeight(.9f)) {
+            AccountSettings(vm,statisticsOnly=true,onBack={contributionSheet=false;permissionSheet=true})
         }
     }
 }

@@ -31,6 +31,7 @@ class ScreenReadingGateTest {
     private fun withRadar(block: suspend (Preferences, Radar, LedgerRepository) -> Unit) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = Preferences(context)
+        prefs.bindAccount("screen-reading-gate-fixture",false)
         val previousConfig = prefs.config.first()
         val previousConsent = prefs.screenReadingConsent.first()
         val db = Room.inMemoryDatabaseBuilder(context, ConvieneDatabase::class.java).build()
