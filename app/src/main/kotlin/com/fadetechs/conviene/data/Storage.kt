@@ -218,6 +218,7 @@ data class Ledger(val offers: List<Evaluation> = emptyList(), val trips: List<Tr
         val last = dao.lastShift(owner())?.let { codec.decodeFromString<Shift>(it.payload) }
         val shift = if (last != null && last.endedAt == null) last.copy(endedAt = System.currentTimeMillis()) else Shift(startedAt = System.currentTimeMillis())
         put(shift.id, "shift", shift.startedAt, shift)
+        shift
     }
     suspend fun delete(id: String, kind: String) { val owner=owner(); dao.delete(scopedId(owner,id),kind,owner) }
     suspend fun clear() = dao.clear(owner())

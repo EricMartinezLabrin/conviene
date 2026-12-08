@@ -131,6 +131,10 @@ import javax.inject.Inject
             }
         } }
     }
+    fun toggleShift() = action {
+        val shift = repository.toggleShift()
+        if(shift.endedAt == null && !radar.active.value) startRadar()
+    }
     fun stopRadar() { radar.stop(); getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java)) }
     /** Stop radar and capture immediately, then persist the withdrawal; a failed write is reported, services stay stopped. */
     fun revokeScreenReadingConsent() = withdrawScreenReading(viewModelScope,

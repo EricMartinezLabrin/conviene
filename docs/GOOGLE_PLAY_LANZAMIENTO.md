@@ -462,6 +462,7 @@ Si el rastreador no entra a las funciones, corrige las instrucciones/acceso y co
 | `FileAlreadyExistsException` al generar `build/reports/problems/problems-report.html` | Con las compilaciones detenidas, renombra únicamente ese HTML para conservarlo como respaldo y repite la compilación. Ejecuta primero la configuración de `JAVA_HOME` y `GRADLE_USER_HOME` del apartado 2.1 en la misma ventana de PowerShell. No es un error de firma ni requiere borrar cachés, código o keystore. |
 | Código de versión usado | Aumentar `appVersionCode`, recompilar y firmar |
 | Google no inicia sesión | Revisar paquete y huellas de firma de Play, proyecto OAuth y Production de Clerk |
+| Google muestra error desconocido y el registro dice `Failed to launch the selector UI` / `Activity-based context` | La integración anterior con Clerk 0.1.5 usaba el contexto de Application para el selector. Se actualizó a Clerk UI 1.0.13, que utiliza la Activity activa. Publicar una nueva versión; cambiar huellas por sí solo no corrige ese fallo del SDK. Después verificar también las huellas del APK realmente instalado: Play puede entregar una firma distinta de la del APK directo. Conservar las huellas válidas de las otras distribuciones. |
 | `PLAY_CATALOG_DISABLED` | `BILLING_ENABLED=true` en server y redeploy |
 | `PLAY_CATALOG_UNAVAILABLE` | API habilitada, JSON legible, permisos de Play y producto correcto; no compartir cuerpos privados de Google |
 | Planes ausentes | IDs, tipo/periodo, regiones, activación y propagación |

@@ -74,6 +74,6 @@ import javax.inject.Singleton
     suspend fun signOut() {
         stopReaders(); val owner=prefs.owner.first()
         db.marketQueue().clear(owner); prefs.clearIdentity()
-        if(BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) Clerk.signOut()
+        if(BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) Clerk.auth.signOut()
     }
 }

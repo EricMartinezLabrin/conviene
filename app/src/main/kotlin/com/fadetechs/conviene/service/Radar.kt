@@ -41,6 +41,7 @@ import javax.inject.Singleton
     var overlayStableUntil = 0L
         internal set
     private val tracker = ScreenOfferTracker()
+    private val acceptanceTracker = OfferAcceptanceTracker()
     private val dismissed = mutableMapOf<String, String>()
     var screenRevision = 0L
         private set
@@ -53,6 +54,7 @@ import javax.inject.Singleton
         (platform == null || platform in prefs.config.first().enabled)
     suspend fun process(platform: Platform, nodes: List<ScreenText>, fromOcr: Boolean = false, revision: Long = screenRevision) = processing.withLock {
         if (!permitsScreenReading(platform) || revision != screenRevision) return@withLock
+        val readingOwner = prefs.owner.first()
         val config = prefs.config.first()
         if (platform !in config.enabled) { message.value = "${platform.label}: plataforma deshabilitada en Ajustes"; return@withLock }
         if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
@@ -61,6 +63,7 @@ import javax.inject.Singleton
         if(platform == Platform.UBER && detected.isEmpty() && parser.isUberIdleScreen(nodes)) {
             // A confirmed return to the idle map supersedes the display hold and in-flight offer OCR.
             screenChanged(); tracker.clear(); evaluations.value = emptyList(); lastValidAt = 0L
+            acceptanceTracker.clear()
             message.value = "Uber: esperando una solicitud de viaje visible"
             return@withLock
         }
@@ -82,6 +85,8 @@ import javax.inject.Singleton
         }
         val tracked = tracker.update(detected)
         val results = tracked.map { ScreenEvaluation(Profitability.evaluate(it.offer, config), it.cardBounds) }
+        if(prefs.owner.first() != readingOwner || !active.value || revision != screenRevision) return@withLock
+        acceptanceTracker.observe(readingOwner, results, now)
         if(!fromOcr && results.all { it.evaluation.level != Level.UNKNOWN }) lastCompleteAccessibilityAt = now
         if(fromOcr) lastOcrAt = now
         lastValidAt = now
@@ -93,13 +98,14 @@ import javax.inject.Singleton
             if(active.value && revision == screenRevision) evaluations.value = results.filterNot { dismissed[it.evaluation.offer.id] == it.evaluation.offer.signature }
         }
     }
-    suspend fun suggestAcceptance(bounds: ScreenBounds?, text: String) {
-        if (!permitsScreenReading()) return
-        val rawFare = Regex("\\$\\s*([0-9.,]+)").find(text)?.groupValues?.get(1)
-        val fare = rawFare?.let { parser.parseAmount(it, prefs.config.first().country) }
-        if(rawFare != null && fare == null) return
-        val current = acceptedEvaluation(evaluations.value, bounds, fare) ?: return
-        if (active.value && !current.offer.simulated && System.currentTimeMillis() - current.offer.timestamp < 90_000) ledger.pending(current)
+    fun captureAcceptance(platform: Platform, bounds: ScreenBounds?, text: String): ObservedAcceptance? =
+        if(active.value) acceptanceTracker.capture(platform, bounds, text, SystemClock.elapsedRealtime()) else null
+
+    suspend fun recordAcceptance(value: ObservedAcceptance) {
+        if (!permitsScreenReading(value.evaluation.offer.platform) || prefs.owner.first() != value.owner ||
+            SystemClock.elapsedRealtime() - value.observedAt !in 0..5_000 ||
+            !prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return
+        withContext(OwnerScope(value.owner)) { ledger.pending(value.evaluation) }
     }
     suspend fun simulate() {
         val config = prefs.config.first(); config.validate()
@@ -121,7 +127,7 @@ import javax.inject.Singleton
         lastOcrAt = 0L
         if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
     }
-    fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); dismissed.clear() }
+    fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); acceptanceTracker.clear(); dismissed.clear() }
     fun stop(reason: String = "Detector detenido") {
         // Publish the reason before observers react to the stopped state and destroy the service.
         message.value = reason; active.value = false; starting.value = false; clear(); foregroundPackage.value = null

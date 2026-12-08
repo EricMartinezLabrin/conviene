@@ -53,7 +53,11 @@ android {
             buildConfigField("boolean", "DIRECT_DISTRIBUTION", "true")
         }
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // JVM OSGi descriptors from OkHttp and JSpecify are unused by Android and share this path.
+        resources.excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
@@ -85,7 +89,8 @@ dependencies {
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
-    implementation("com.clerk:clerk-android-ui:0.1.5") {
+    // First SDK release that passes a foreground Activity to Google's account selector.
+    implementation("com.clerk:clerk-android-ui:1.0.13") {
         // Clerk UI does not reference this transitive SDK; Conviene has no advertising features.
         exclude(group = "com.google.android.libraries.ads.mobile.sdk", module = "ads-mobile-sdk")
     }

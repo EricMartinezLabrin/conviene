@@ -141,11 +141,20 @@ import kotlin.coroutines.resume
         }
         if(event.packageName?.toString() == packageName && pkg != packageName) return
         if(event.packageName?.toString() == pkg && (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) radar.screenChanged()
-        val acceptedText = event.text.map { it.toString().trim() }.firstOrNull { Regex("^(?:aceptar|confirmar)(?:\\s+\\$\\s*[0-9.,]+)?$", RegexOption.IGNORE_CASE).matches(it) }
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && acceptedText != null) {
-            val rect = Rect(); event.source?.getBoundsInScreen(rect)
-            val bounds = rect.takeIf { !it.isEmpty }?.let { ScreenBounds(it.left, it.top, it.right, it.bottom) }
-            scope.launch { radar.suggestAcceptance(bounds, acceptedText) }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && event.packageName?.toString() == pkg) {
+            val source = event.source
+            val labels = event.text.map { it.toString() } + listOfNotNull(source?.text?.toString(), source?.contentDescription?.toString()) +
+                source?.let { screenTexts(visibleNodes(it)).map(ScreenText::text) }.orEmpty()
+            val acceptedText = offerAcceptanceText(labels)
+            if(acceptedText != null) {
+                // Capture before launching: subsequent window events may clear the visible cards.
+                val candidate = radar.captureAcceptance(platform, source?.let(::nodeBounds), acceptedText)
+                if(candidate != null) scope.launch {
+                    try { radar.recordAcceptance(candidate) }
+                    catch(e: CancellationException) { throw e }
+                    catch(_: Exception) { radar.message.value = "No se pudo guardar el viaje detectado; revísalo en Finanzas" }
+                }
+            }
         }
         // Read the latest tree periodically; continuous map updates must not postpone every scan.
         if(debounce?.isActive == true) return

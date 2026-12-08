@@ -198,10 +198,12 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                     Text("Jornada",style=MaterialTheme.typography.titleMedium)
                     StatePill(if(shift==null)"Sin iniciar" else "Activa · ${(now-shift.startedAt)/60000} min",if(shift==null)AppColors.muted else AppColors.green)
                 }
-                TextButton({vm.action{vm.repository.toggleShift()}}){Text(if(shift==null)"Iniciar turno" else "Finalizar turno")}
+                TextButton({vm.toggleShift()},Modifier.testTag("shift_control")){Text(if(shift==null)"Iniciar turno" else "Finalizar turno")}
             }
             val measured=ledger.trips.filter {it.shiftId==shift?.id && shift!=null}.sumOf {t->val end=t.finishedAt?:now.takeIf {t.status==TripStatus.ACTIVE};val start=t.startedAt;if(start!=null&&end!=null&&end>start)end-start else 0L}
             if(shift!=null)Text("${measured/60000} min registrados en viajes",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+            Text(if(shift!=null && !active && !starting) "Activa el radar y concede los permisos para detectar los viajes aceptados."
+                else "Al iniciar el turno se activa el radar. Las aceptaciones detectadas se guardan en Finanzas como pendientes; confirma el ingreso final al terminar cada viaje.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 ActionButton({edit(Editor("trip"))},Modifier.weight(1f),config.configured){Text("+ Registrar viaje")}
                 ActionButton({edit(Editor("expense"))},Modifier.weight(1f),config.configured){Text("+ Registrar gasto")}

@@ -97,6 +97,10 @@ import java.math.BigDecimal
             }
             Button({review()},Modifier.testTag("save_guided_config"),shape=RoundedCornerShape(12.dp)){Text("Guardar")}
         }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(account,Modifier.weight(1f)){Text("Mi cuenta")}
+            SignOutButton(vm,Modifier.weight(1f))
+        }
         if(touched)StatePill("Cambios sin guardar",AppColors.orange)
         error?.let {Text(it,color=AppColors.red,style=MaterialTheme.typography.bodySmall)}
         AccordionCard("Mis Semáforos","Verde ${displayAmount(draft.greenKm,draft.country)}/km · Ámbar ${displayAmount(draft.yellowKm,draft.country)}/km",signals,{signals=!signals}) {

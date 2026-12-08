@@ -14,6 +14,36 @@ import org.junit.Test
 
 class RadarStartupUiTest {
     @get:Rule val compose=createAndroidComposeRule<MainActivity>()
+    @Test fun startingShiftAlsoStartsRadarAndKeepsOneOpenShift() {
+        require(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Use an isolated emulator" }
+        val device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val model=ViewModelProvider(compose.activity)[AppViewModel::class.java]
+        device.executeShellCommand("appops set com.fadetechs.conviene SYSTEM_ALERT_WINDOW allow")
+        device.executeShellCommand("settings put secure enabled_accessibility_services com.fadetechs.conviene/com.fadetechs.conviene.service.OfferAccessibilityService")
+        device.executeShellCommand("settings put secure accessibility_enabled 1")
+        runBlocking {
+            model.prefs.bindAccount("shift-start-ui-fixture",false)
+            model.repository.clear()
+            model.prefs.confirmAccountCountry(Country.MX)
+            model.prefs.saveConfig(DriverConfig(energyPrice=decimal("24"),efficiency=12.0,maintenancePerKm=decimal("0.8"),
+                yellowKm=decimal("6"),yellowHour=decimal("120"),greenKm=decimal("10"),greenHour=decimal("180"),dailyGoal=decimal("800")))
+            model.prefs.setDevelopmentAccess(true)
+            model.prefs.setScreenReadingConsent(true)
+        }
+        try {
+            compose.waitUntil(15000) { model.config.value.configured && model.entitlement.value.permitsAnalysis(System.currentTimeMillis()) }
+            compose.onNodeWithTag("nav_home").performClick()
+            compose.onNodeWithTag("shift_control").performScrollTo().performClick()
+            compose.waitUntil(10000) { model.radar.active.value && !model.radar.starting.value && model.ledger.value.shifts.size==1 }
+            assertNull(model.ledger.value.shifts.single().endedAt)
+        } finally {
+            model.stopRadar()
+            runBlocking { model.repository.clear();model.prefs.setDevelopmentAccess(false);model.prefs.setScreenReadingConsent(false) }
+            device.executeShellCommand("settings put secure enabled_accessibility_services ''")
+            device.executeShellCommand("settings put secure accessibility_enabled 0")
+        }
+    }
+
     @Test fun radarStartsAfterSimulationSurvivesBackgroundAndStopsWhenConsentIsRevoked() {
         require(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Use an isolated emulator" }
         val device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
