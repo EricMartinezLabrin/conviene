@@ -131,7 +131,7 @@ import kotlin.coroutines.resume
         radar.foregroundPackage.value = pkg
         val platform = pkg?.let(Platform::fromPackage) ?: run {
             debounce?.cancel()
-            if(pkg != packageName || radar.evaluations.value.none { it.evaluation.offer.simulated }) radar.clear()
+            if(pkg != packageName || radar.evaluations.value.none { it.evaluation.offer.simulated }) radar.clearVisibleOffers()
             return
         }
         if (platform !in enabledPlatforms) {
@@ -145,10 +145,13 @@ import kotlin.coroutines.resume
             val source = event.source
             val labels = event.text.map { it.toString() } + listOfNotNull(source?.text?.toString(), source?.contentDescription?.toString()) +
                 source?.let { screenTexts(visibleNodes(it)).map(ScreenText::text) }.orEmpty()
-            val acceptedText = offerAcceptanceText(labels)
+            val directLabels = event.text.map { it.toString() } + listOfNotNull(source?.text?.toString(), source?.contentDescription?.toString())
+            val rejected = directLabels.any { isOfferRejection(it) } || source?.viewIdResourceName?.let { isOfferRejection("", it) } == true
+            if(rejected) radar.rejectOffer(platform, source?.let(::nodeBounds))
+            val acceptedText = if(rejected) null else offerAcceptanceText(labels)
             if(acceptedText != null) {
                 // Capture before launching: subsequent window events may clear the visible cards.
-                val candidate = radar.captureAcceptance(platform, source?.let(::nodeBounds), acceptedText)
+                val candidate = radar.captureAcceptance(platform, source?.let(::nodeBounds), acceptedText, root?.let { screenTexts(visibleNodes(it)) })
                 if(candidate != null) scope.launch {
                     try { radar.recordAcceptance(candidate) }
                     catch(e: CancellationException) { throw e }

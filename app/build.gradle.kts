@@ -29,8 +29,8 @@ android {
         applicationId = "com.fadetechs.conviene"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").getOrElse("4").toInt()
-        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.3")
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("6").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.5")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
@@ -42,7 +42,9 @@ android {
     buildTypes {
         debug { buildConfigField("boolean", "PLAY_BILLING_ENABLED", debugPlayBillingEnabled.toString()) }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             buildConfigField("boolean", "PLAY_BILLING_ENABLED", "true")
         }
         create("direct") {
@@ -96,6 +98,8 @@ dependencies {
         // Clerk UI does not reference this transitive SDK; Conviene has no advertising features.
         exclude(group = "com.google.android.libraries.ads.mobile.sdk", module = "ads-mobile-sdk")
     }
+    // Clerk uses OkHttp 5; align Ktor's transitive SSE module instead of keeping its incompatible 4.x implementation.
+    implementation(platform("com.squareup.okhttp3:okhttp-bom:5.3.2"))
     ksp("androidx.room:room-compiler:2.7.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("com.google.dagger:hilt-android:2.57.2")

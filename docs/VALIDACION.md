@@ -262,4 +262,26 @@ Los adaptadores solo atribuyen segmentos cuando las etiquetas permiten hacerlo; 
 
 ## Criterio de cierre externo
 
+### Registro automático del turno y cierre en efectivo de DiDi
+
+**Iniciar turno** conserva el inicio del radar existente. Con sesión, acceso y consentimiento de lectura vigentes, un toque explícito en aceptar guarda una sola copia del viaje, vinculada al turno. Un clic tardío exige volver a verificar la misma oferta en el árbol actual. Si Android omite el evento del toque, una pantalla de recogida, espera o PIN de DiDi puede confirmar una única oferta observada en los últimos 30 segundos. La desaparición de una oferta por sí sola nunca crea un viaje.
+
+Los controles de rechazo retiran el aviso correspondiente. Una oferta retirada, la salida de su pantalla, la aceptación de otro viaje y el vencimiento retiran los avisos del teléfono y del auto mediante el observador existente. Releer una oferta rechazada no debe restaurar el aviso ni guardarla como aceptada.
+
+El cierre automático reconoce el flujo de efectivo: **Recibir efectivo → Recibir del pasajero / Tus ganancias → Confirmar el monto recibido → Calificación**. La secuencia y el importe de efectivo sirven para verificar el cierre, pero el importe de la cuenta es siempre la oferta aceptada. Por ejemplo, una oferta de $76.90 se guarda y se contabiliza por $76.90 aunque el cobro indique $84.00 y «Tus ganancias» muestre $55.80. La lectura de «Tus ganancias» no es requisito para registrar ese importe. Los kilómetros permanecen como datos de la oferta y no se inventa una hora real de inicio al ver una ruta a mitad del viaje.
+
+Para tarjeta se reconoce **Pago con tarjeta / Finalizar viaje → Calificación**, conservando el mismo flujo inicial de recogida, espera y PIN. El botón visible no termina el registro por sí solo; la calificación posterior confirma el cierre. El viaje automático único se guarda como completado, con `finishedAt` y el importe ofrecido antes de aceptar. No queda pendiente de ingresar otro monto. Un mensaje de navegación como «OK, viaje cancelado», sin la secuencia anterior, no confirma ni cancela automáticamente un viaje.
+
+El repositorio guarda el importe ofrecido desde la aceptación automática y lo conserva durante los cambios de estado. Los viajes pendientes/en curso no suman al ingreso de Finanzas hasta completarse. La lista, el editor y los reportes usan `recordedIncome`: para viajes automáticos, siempre es la oferta original, incluso al leer registros de versiones anteriores con otro importe final o sin importe. El editor conserva la procedencia automática y muestra el importe ofrecido como dato fijo. Los registros manuales conservan su tratamiento previo.
+
+La evidencia mínima de cobro/cierre se conserva en el JSON local del viaje para tolerar un reinicio; no requiere migrar tablas ni guarda nombres, PIN, direcciones o imágenes de pasajeros. Los pendientes guardados manualmente no se incorporan automáticamente al cierre. Si hay varios candidatos, la cuenta o los permisos cambian, el importe de confirmación de efectivo es distinto o la prueba de cierre vence, queda pendiente de revisión manual. Completar un registro sigue requiriendo un importe positivo; no hay excepción de importe desconocido para tarjeta.
+
+Las pruebas `DidiTripLifecycleTest`, `OfferAcceptanceTrackerTest` y `AutomaticTripRecordingTest` usan textos y pantallas sintéticas anónimas, Room aislado y OCR local. Debe distinguirse esa evidencia de detectar y cerrar un viaje real en la versión instalada de DiDi.
+
 Solo marcar una combinación compatible tras: fixtures reales que pasan, ofertas repetidas y pantallas negativas sin falsos positivos, overlay que no bloquea botones de la plataforma y prueba en un teléfono con la versión indicada. Documenta por separado resultados de compilación, simulación, Google Play y dispositivo real.
+
+## Avisos del teléfono y Android Auto (1.0.5)
+
+Los avisos de ofertas usan siempre el canal `offer_phone_quiet_v2` con importancia baja y prioridad baja en el teléfono, incluso durante una simulación y sin Android Auto conectado. El canal es nuevo para no reutilizar la configuración de los canales anteriores. Los resultados de las acciones también usan este canal. Los sonidos del semáforo pertenecen al servicio del radar y conservan su ajuste independiente.
+
+La importancia alta para el auto permanece en `CarAppExtender`, junto con el mensaje, las cuatro métricas principales y las acciones de leer/responder. La política del teléfono no depende de la detección asíncrona de conexión al auto. `OfferPresentationTest` cubre ofertas reales y simuladas, canal/prioridad del teléfono, importancia del auto, acciones, actualizaciones sin duplicados y retirada del aviso. Son ofertas sintéticas; la presentación final en el teléfono del conductor y en el equipo Android Auto requiere validación física.

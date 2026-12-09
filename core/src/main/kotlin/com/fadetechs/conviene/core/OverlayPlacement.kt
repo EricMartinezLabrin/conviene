@@ -4,10 +4,9 @@ private val rejectionLabels = setOf("x", "×", "✕", "✖", "cerrar", "rechazar
 private val rejectionId = Regex("(?:^|[/_:.-])(?:close|dismiss|reject|decline|cerrar|rechazar)(?:$|[/_:.-])", RegexOption.IGNORE_CASE)
 
 /** Screen-only evidence. A missing close/reject control is not a safe empty area. */
-fun rejectionControlBounds(nodes: List<ScreenText>): List<ScreenBounds> = nodes.filter { node ->
-    val label = node.text.trim().lowercase(java.util.Locale.ROOT)
-    label in rejectionLabels || rejectionId.containsMatchIn(node.viewId.orEmpty())
-}.mapNotNull { it.interactionBounds ?: it.bounds }.distinct()
+fun isOfferRejection(text: String, viewId: String? = null) = text.trim().lowercase(java.util.Locale.ROOT) in rejectionLabels || rejectionId.containsMatchIn(viewId.orEmpty())
+fun rejectionControlBounds(nodes: List<ScreenText>): List<ScreenBounds> = nodes.filter { isOfferRejection(it.text, it.viewId) }
+    .mapNotNull { it.interactionBounds ?: it.bounds }.distinct()
 
 /** Find the nearest fitting rectangle without touching any protected control/card. */
 fun safeOverlayBounds(screen: ScreenBounds, width: Int, height: Int, preferred: ScreenBounds,

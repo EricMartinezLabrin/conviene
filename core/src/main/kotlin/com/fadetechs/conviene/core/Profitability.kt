@@ -44,20 +44,21 @@ object Profitability {
 data class FinancialSummary(
     val income: BigDecimal, val estimatedCosts: BigDecimal, val expenses: BigDecimal,
     val estimatedNet: BigDecimal, val cashNet: BigDecimal, val totalKm: Double,
-    val totalMinutes: Double, val completedTrips: Int, val completeDurations: Boolean = true
+    val totalMinutes: Double, val completedTrips: Int, val completeDurations: Boolean = true, val pendingIncomeTrips: Int = 0
 ) {
-    val perKm get() = if (totalKm > 0) estimatedNet.divide(BigDecimal.valueOf(totalKm), MathContext.DECIMAL128) else null
-    val perHour get() = if (completeDurations && totalMinutes > 0) estimatedNet.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
+    val perKm get() = if (pendingIncomeTrips == 0 && totalKm > 0) estimatedNet.divide(BigDecimal.valueOf(totalKm), MathContext.DECIMAL128) else null
+    val perHour get() = if (pendingIncomeTrips == 0 && completeDurations && totalMinutes > 0) estimatedNet.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
 }
 object Finance {
     fun summarize(trips: List<Trip>, expenses: List<Expense>, extras: List<ExtraIncome>): FinancialSummary {
         val completed = trips.filter { it.status == TripStatus.COMPLETED && !it.evaluation.offer.simulated }
-        val income = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.finalIncome ?: BigDecimal.ZERO) } + extras.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
-        val costs = completed.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) + t.evaluation.otherOperatingCost }
+        val priced = completed.filter { it.incomeConfirmed }
+        val income = priced.fold(BigDecimal.ZERO) { acc, t -> acc + t.recordedIncome!! } + extras.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
+        val costs = priced.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) + t.evaluation.otherOperatingCost }
         val spent = expenses.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
         return FinancialSummary(income, costs, spent, income - costs, income - spent,
             completed.sumOf { it.evaluation.offer.totalKm ?: 0.0 }, completed.sumOf { it.evaluation.offer.totalMinutes ?: 0.0 }, completed.size,
-            completed.all { it.evaluation.offer.totalMinutes != null })
+            completed.all { it.evaluation.offer.totalMinutes != null }, completed.size - priced.size)
     }
 }
 

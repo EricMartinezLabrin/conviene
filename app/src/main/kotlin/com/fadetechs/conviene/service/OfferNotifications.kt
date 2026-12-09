@@ -29,13 +29,10 @@ import javax.inject.Singleton
     private val entries = linkedMapOf<String, Entry>()
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val carManager = CarNotificationManager.from(context)
-    private var carConnected = false
     private var owner: String? = null
     internal var acceptanceHandler: ((OfferActionTicket) -> Unit)? = null
 
-    fun update(values: List<Evaluation>, currentOwner: String, enabled: Boolean, connected: Boolean = false) {
-        val connectionChanged = connected != carConnected
-        carConnected = connected
+    fun update(values: List<Evaluation>, currentOwner: String, enabled: Boolean) {
         if (!enabled || currentOwner == "legacy") { clear(); return }
         if (owner != currentOwner) { clear(); owner = currentOwner }
         val shown = values.take(20)
@@ -45,7 +42,6 @@ import javax.inject.Singleton
             val id = value.offer.id
             val old = entries[id]
             if (old != null && old.ticket.evaluation.offer.signature == value.offer.signature && old.ticket.evaluation.level == value.level) {
-                if (connectionChanged && old.ticket.expiresAt > SystemClock.elapsedRealtime()) post(old)
                 return@forEach
             }
             val remaining = (value.offer.timestamp + 60_000 - System.currentTimeMillis()).coerceIn(0, 60_000)
@@ -58,13 +54,10 @@ import javax.inject.Singleton
     private fun canNotify() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun channel() {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Ofertas de viaje · Android Auto", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Avisos del asistente Conviene. La presentación en el auto depende de Android Auto."
-            setSound(null, null) // RadarService already owns the three verdict sounds.
-            enableVibration(false)
-        })
-        manager.createNotificationChannel(NotificationChannel(PHONE_CHANNEL, "Ofertas en el teléfono · auto conectado", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Sin ventana emergente en el teléfono mientras Android Auto está conectado."
+        // Always quiet on the phone, including simulations and delayed/incorrect car detection.
+        // CarAppExtender owns the independent importance used by Android Auto.
+        manager.createNotificationChannel(NotificationChannel(PHONE_CHANNEL, "Ofertas en la barra de notificaciones", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Sin ventana emergente en el teléfono. Android Auto conserva sus avisos."
             setSound(null, null)
             enableVibration(false)
         })
@@ -92,9 +85,9 @@ import javax.inject.Singleton
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val read = NotificationCompat.Action.Builder(0, "Marcar como leído", actionIntent(ticket, READ))
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
-        val builder = NotificationCompat.Builder(context, if (carConnected) PHONE_CHANNEL else CHANNEL).setSmallIcon(R.drawable.ic_conviene)
+        val builder = NotificationCompat.Builder(context, PHONE_CHANNEL).setSmallIcon(R.drawable.ic_conviene)
             .setContentTitle(title).setContentText(summary).setStyle(style).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(true).setLocalOnly(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true).setLocalOnly(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open)
             .setDeleteIntent(actionIntent(ticket, READ)).setTimeoutAfter((ticket.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(1))
             .setColor(when(value.level) { Level.HIGH -> Color.rgb(34,197,94); Level.MEDIUM -> Color.rgb(245,158,11); Level.LOW -> Color.rgb(239,68,68); Level.UNKNOWN -> Color.GRAY })
@@ -143,7 +136,8 @@ import javax.inject.Singleton
         if (!canNotify()) return
         try {
             channel()
-            manager.notify(tag(ticket.evaluation.offer.id), ID, NotificationCompat.Builder(context, if (carConnected) PHONE_CHANNEL else CHANNEL)
+            manager.notify(tag(ticket.evaluation.offer.id), ID, NotificationCompat.Builder(context, PHONE_CHANNEL)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setSmallIcon(R.drawable.ic_conviene).setContentTitle("Conviene · DiDi").setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(8000).build())
         } catch (_: SecurityException) { /* Keep the result in the radar status. */ }
@@ -156,8 +150,7 @@ import javax.inject.Singleton
 
     private fun tag(id: String) = "conviene-offer:$id"
     companion object {
-        private const val CHANNEL = "offer_auto_debug_v1"
-        private const val PHONE_CHANNEL = "offer_phone_in_car_v1"
+        private const val PHONE_CHANNEL = "offer_phone_quiet_v2"
         private const val ID = 102
         internal const val TOKEN = "offer_action_token"
         internal const val REPLY_TEXT = "offer_reply"

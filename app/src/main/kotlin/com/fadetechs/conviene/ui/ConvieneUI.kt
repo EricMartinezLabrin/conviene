@@ -256,7 +256,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun RecordEditor(editor: Editor, config: DriverConfig, vm: AppViewModel, onDismiss: () -> Unit) {
     val trip = editor.trip
-    var amount by remember { mutableStateOf((trip?.finalIncome ?: editor.expense?.amount ?: editor.extra?.amount)?.toPlainString() ?: "") }
+    var amount by remember { mutableStateOf((trip?.recordedIncome ?: editor.expense?.amount ?: editor.extra?.amount)?.toPlainString() ?: "") }
     var km by remember { mutableStateOf(trip?.evaluation?.offer?.tripKm?.toString() ?: "") }
     var pickupKm by remember { mutableStateOf(trip?.evaluation?.offer?.pickupKm?.toString() ?: "0") }
     var minutes by remember { mutableStateOf(trip?.evaluation?.offer?.tripMinutes?.toString() ?: "") }
@@ -274,7 +274,8 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(when(editor.kind){"trip"->"Registrar viaje";"expense"->"Registrar gasto";else->"Propina o bono"},style=MaterialTheme.typography.titleLarge)
             Text("${config.country.currency} · Sin peajes reembolsados ni propinas duplicadas.")
-            Field(if(editor.kind == "trip") "Ingreso final recibido (sin comisión)" else "Importe", amount, { amount = it })
+            if(trip?.automaticTracking != null) Text("Importe ofrecido: ${money(trip.recordedIncome, config.country)}",style=MaterialTheme.typography.bodyLarge)
+            else Field(if(editor.kind == "trip") "Ingreso final recibido (sin comisión)" else "Importe", amount, { amount = it })
             Field("Fecha: yyyy-MM-dd HH:mm", at, { at = it }, false)
             if(editor.kind == "trip") {
                 val platforms = Platform.entries.filter { config.country != Country.CL || it != Platform.DIDI }
@@ -327,7 +328,8 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
                     vm.repository.trip(Trip(id = trip?.id ?: offer.id, evaluation = evaluation, status = status, finalIncome = final,
                         startedAt = trip?.startedAt ?: timestamp.takeIf { status == TripStatus.ACTIVE || status == TripStatus.COMPLETED },
                         finishedAt = timestamp.takeIf { status == TripStatus.COMPLETED || status == TripStatus.CANCELLED },
-                        shiftId = trip?.shiftId ?: vm.ledger.value.shifts.firstOrNull { it.endedAt == null }?.id, notes = notes))
+                        shiftId = trip?.shiftId ?: vm.ledger.value.shifts.firstOrNull { it.endedAt == null }?.id, notes = notes,
+                        automaticTracking = trip?.automaticTracking))
                 }
             }
             onDismiss()
@@ -363,7 +365,8 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         when(tab) {
             0 -> { if(trips.isEmpty()) Text("Sin viajes registrados"); trips.forEach { t -> Panel {
                 Text("${t.evaluation.offer.platform.label} · ${date(t.finishedAt ?: t.evaluation.offer.timestamp)}")
-                Text("${listOf("Pendiente de confirmar", "En curso", "Completado", "Cancelado")[t.status.ordinal]} · ${money(t.finalIncome, config.country)}")
+                Text(if(t.awaitingIncome) "Terminado · Ingreso por confirmar" else
+                    "${listOf("Pendiente de confirmar", "En curso", "Completado", "Cancelado")[t.status.ordinal]} · ${money(t.recordedIncome, config.country)}")
                 Row { TextButton({ edit(Editor("trip", trip = t)) }) { Text("Editar / confirmar") }; TextButton({ delete(t.id, "trip") }) { Text("Eliminar") } }
             } } }
             1 -> { if(expenses.isEmpty()) Text("Sin gastos"); expenses.forEach { e -> Panel {

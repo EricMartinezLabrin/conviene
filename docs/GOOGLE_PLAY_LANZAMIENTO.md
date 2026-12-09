@@ -90,13 +90,23 @@ $env:GRADLE_USER_HOME = Join-Path (Get-Location) '.gradle-user-home'
 
 Salida: `app\build\outputs\bundle\release\app-release.aab`. Con la configuración actual todavía debe firmarse.
 
-Si el código de versión ya se utilizó en Console, necesitas uno mayor. Ejemplo, **solo si el código 3 está disponible**:
+La configuración actual genera **1.0.5, código 6**. Si ese código ya se utilizó en Console, necesitas uno mayor. Ejemplo, **solo si el código 7 está disponible**:
 
 ```powershell
-.\gradlew.bat :app:bundleRelease -PappVersionCode=3 -PappVersionName=1.0.2 --no-daemon --max-workers=1
+.\gradlew.bat :app:bundleRelease -PappVersionCode=7 -PappVersionName=1.0.6 --no-daemon --max-workers=1
 ```
 
 Usa **`release`**. La variante `direct` no incluye compras de Google Play. No publiques una compilación hecha con `-PskipReleaseChecks=true`.
+
+### 2.1.1 Optimización DEX y ofuscación
+
+`release` activa R8 (`isMinifyEnabled`), reducción de recursos (`isShrinkResources`) y las reglas estándar `proguard-android-optimize.txt`. `direct` hereda esa optimización; debug conserva nombres y recursos para depurar. AGP 8.13.2 / Gradle 8.13 permiten optimizar las dependencias Kotlin actuales. El BOM de OkHttp alinea cliente, logging y SSE en 5.3.2; no se oculta el error de incompatibilidad del SSE 4.x con reglas `-dontwarn`.
+
+El mapa se genera en `app/build/outputs/mapping/release/mapping.txt` y se incorpora al AAB como `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`. Conserva el mapa de cada versión para interpretar fallos. No añadas reglas globales `-keep class ** { *; }`, `-dontobfuscate` o `-dontoptimize`: anulan parte del resultado. WorkManager ya aporta reglas para mantener los nombres y constructores de los trabajadores persistidos.
+
+El aviso de Play asociado a 1.0.2 corresponde al artefacto ya subido; cambiar el proyecto no modifica esa versión. Publica una versión optimizada con un código nuevo y comprueba la nueva evaluación en Console. El número de clases renombradas en el mapa local no es el mismo indicador que calcula Play y no garantiza por sí solo superar su umbral.
+
+Además de compilar y ejecutar lint, verifica una actualización del APK optimizado sobre datos existentes en un emulador. Después de sembrar la muestra de `CleanNavigationTest` en debug e instalar encima el APK optimizado, `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/check-optimized-release.ps1 -Serial emulator-5580` usa UI Automator externo para comprobar inicio, variante no depurable y lectura del viaje de MXN 84.00. La política se limita a ese proceso de validación. No depende de clases internas que R8 puede cambiar ni de las dependencias de pruebas que el APK release elimina. Una copia release firmada con la clave debug del mismo emulador sirve exclusivamente para esa prueba aislada; nunca se sube a Play. El inicio de sesión real, las compras y la evaluación de Play requieren pruebas externas adicionales.
 
 ### 2.2 Firmar desde PowerShell, sin Android Studio
 
@@ -106,7 +116,7 @@ Desde la raíz del proyecto y con `JAVA_HOME` configurado:
 
 ```powershell
 $taskAab = Join-Path (Get-Location) 'app\build\outputs\bundle\release\app-release.aab'
-$taskSignedAab = Join-Path (Get-Location) 'app\build\outputs\bundle\release\app-release-upload.aab'
+$taskSignedAab = Join-Path (Get-Location) 'app\build\outputs\bundle\release\conviene-1.0.5-upload.aab'
 if (!(Test-Path -LiteralPath $taskAab)) { throw 'Primero genera el AAB release.' }
 if (Test-Path -LiteralPath $taskSignedAab) { throw 'Ya existe el AAB firmado. Respalda o renombra ese archivo antes de continuar.' }
 & "$env:JAVA_HOME\bin\jarsigner.exe" -keystore 'C:\Users\USER\conviene-release.jks' -signedjar $taskSignedAab $taskAab conviene-release
@@ -117,7 +127,7 @@ if ($LASTEXITCODE -ne 0) { throw 'No se completó la verificación.' }
 
 Introduce la contraseña cuando se solicite. La verificación debe mostrar `jar verified` o su equivalente. Un certificado autofirmado es habitual para una clave de subida; un error de integridad/firma debe resolverse.
 
-**Sube `app-release-upload.aab`, no el original sin firmar.** `scripts/firmar-apk.ps1` es para el APK directo, no para el AAB. Los AAB se firman con `jarsigner`, no `apksigner`.
+**Sube `conviene-1.0.5-upload.aab`, no el original sin firmar ni un AAB archivado de otra versión.** Ajusta el nombre si generaste otra versión. `scripts/firmar-apk.ps1` es para el APK directo, no para el AAB. Los AAB se firman con `jarsigner`, no `apksigner`.
 
 **Alternativa en Android Studio:** **Build → Generate Signed App Bundle or APK → Android App Bundle** → selecciona el keystore existente y alias `conviene-release` → introduce contraseñas → variante **release** → termina. No crees una clave nueva. Usa la ubicación del archivo firmado que indique el asistente.
 

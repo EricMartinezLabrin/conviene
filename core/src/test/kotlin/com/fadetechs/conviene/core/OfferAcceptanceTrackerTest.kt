@@ -49,4 +49,23 @@ class OfferAcceptanceTrackerTest {
         tracker.observe("bob",listOf(card("fake",100,true)),1003)
         assertNull(tracker.capture(Platform.DIDI,null,"Aceptar",1004))
     }
+    @Test fun aLateClickRequiresTheExactOfferStillVisibleAndUsesFreshActionTime() {
+        val tracker = OfferAcceptanceTracker()
+        val screen = listOf(ScreenText("Pon Tu Precio"), ScreenText("$76.90"), ScreenText("2 min (1 km)"),
+            ScreenText("18 min (9 km)"), ScreenText("Aceptar $76.90"))
+        tracker.observe("alice", listOf(card("one", 100)), 1_000)
+        assertNull(tracker.capture(Platform.DIDI, null, "Aceptar", 20_000))
+        assertEquals(20_000L, tracker.capture(Platform.DIDI, null, "Aceptar", 20_000, screen)?.observedAt)
+        assertNull(tracker.capture(Platform.DIDI, null, "Aceptar", 20_000, screen.map { it.copy(text = it.text.replace("76.90", "80.00")) }))
+    }
+    @Test fun anAssignedRideRecoversOnlyOneRecentNonRejectedOffer() {
+        val tracker = OfferAcceptanceTracker()
+        tracker.observe("alice", listOf(card("one", 100), card("two", 600)), 1_000)
+        assertNull(tracker.captureAssignedDidiRide(2_000))
+        tracker.remove("two")
+        assertEquals("one", tracker.captureAssignedDidiRide(20_000)?.evaluation?.offer?.id)
+        assertNull(tracker.captureAssignedDidiRide(31_001))
+        tracker.remove("one")
+        assertNull(tracker.captureAssignedDidiRide(2_000))
+    }
 }

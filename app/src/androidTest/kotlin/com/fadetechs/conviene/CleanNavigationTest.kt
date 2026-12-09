@@ -53,6 +53,26 @@ class CleanNavigationTest {
     }
     private fun shot(name:String){compose.waitForIdle();val context=ApplicationProvider.getApplicationContext<android.content.Context>();UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(File(context.getExternalFilesDir(null),"clean-$name.png"))}
 
+    @Test fun finishedCardTripShowsTheOriginalOfferedAmountAndNoPendingIncome() {
+        runBlocking {
+            Preferences(ApplicationProvider.getApplicationContext()).confirmAccountCountry(Country.MX)
+            val now = System.currentTimeMillis()
+            val offer = Offer(platform = Platform.DIDI, country = Country.MX, fare = decimal("84.00"),
+                pickupKm = 1.0, tripKm = 9.0, pickupMinutes = 2.0, tripMinutes = 18.0, timestamp = now - 30_000)
+            val pending = Trip(evaluation = Profitability.evaluate(offer, config), automaticTracking = AutomaticTripTracking(now - 10_000))
+            val nearDestination = DidiTripLifecycle.advance(pending, DidiTripScreen(DidiTripStage.CARD_FINISH), now - 2_000)
+            vm.repository.trip(DidiTripLifecycle.advance(nearDestination, DidiTripScreen(DidiTripStage.RATING), now))
+        }
+        compose.waitUntil(5_000) { vm.ledger.value.trips.any { it.automaticTracking != null && it.incomeConfirmed } }
+        compose.onNodeWithTag("nav_history").performClick()
+        compose.onNodeWithText("Importes parciales:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Completado · MXN 84.00").performScrollTo().assertIsDisplayed()
+        shot("card-offered-amount")
+        compose.onAllNodesWithText("Editar / confirmar").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Importe ofrecido: MXN 84.00").assertIsDisplayed()
+        compose.onNodeWithText("Ingreso final recibido (sin comisión)").assertDoesNotExist()
+    }
+
     @Test fun fourDestinationsSheetsAndReferenceApplicationKeepExistingCallbacks() {
         compose.onAllNodes(isSelectable()).assertCountEquals(4)
         shot("radar")

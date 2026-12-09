@@ -110,7 +110,24 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val id: String = java.util.UUID.randomUUID().toString(), val evaluation: Evaluation,
     val status: TripStatus = TripStatus.PENDING, val finalIncome: BigDecimal? = null,
     val startedAt: Long? = null, val finishedAt: Long? = null, val shiftId: String? = null,
-    val notes: String = ""
+    val notes: String = "", val automaticTracking: AutomaticTripTracking? = null
+) {
+    /** The accepted offer is the account amount for automatic trips, including older records. */
+    val recordedIncome get() = if(automaticTracking != null) evaluation.offer.fare else finalIncome
+    val incomeConfirmed get() = status == TripStatus.COMPLETED && recordedIncome?.signum() == 1
+    val awaitingIncome get() = status == TripStatus.COMPLETED && recordedIncome == null
+    val hasVerifiedCardCompletion get() = status == TripStatus.COMPLETED && evaluation.offer.platform == Platform.DIDI &&
+        automaticTracking?.let { proof ->
+            val shown = proof.cardFinishObservedAt
+            val completed = proof.cardCompletedAt
+            shown != null && completed != null && shown >= proof.acceptedAt && completed == finishedAt && completed - shown in 0..120_000
+        } == true
+}
+/** Local automation evidence; defaults keep older/manual records compatible and untouched. */
+@Serializable data class AutomaticTripTracking(
+    val acceptedAt: Long, val cashToCollect: BigDecimal? = null, val driverIncome: BigDecimal? = null,
+    val settlementObservedAt: Long? = null, val confirmationObservedAt: Long? = null,
+    val cardFinishObservedAt: Long? = null, val cardCompletedAt: Long? = null
 )
 @Serializable enum class ExpenseCategory { FUEL, MAINTENANCE, TOLL, WASH, FOOD, OTHER }
 @Serializable data class Expense(

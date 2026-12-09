@@ -38,6 +38,7 @@ data class Record(val id: String, val kind: String, val timestamp: Long, val pay
     @Query("DELETE FROM records WHERE id = :id AND kind = :kind AND owner=:owner") suspend fun delete(id: String, kind: String, owner:String="legacy")
     @Query("DELETE FROM records WHERE owner=:owner") suspend fun clear(owner:String="legacy")
     @Query("SELECT * FROM records WHERE kind = 'trip' AND id = :id AND owner=:owner") suspend fun trip(id: String, owner:String="legacy"): Record?
+    @Query("SELECT * FROM records WHERE kind = 'trip' AND owner=:owner") suspend fun trips(owner:String): List<Record>
     @Query("SELECT * FROM records WHERE kind = 'shift' AND owner=:owner ORDER BY timestamp DESC LIMIT 1") suspend fun lastShift(owner:String="legacy"): Record?
     @Query("UPDATE records SET owner=:owner,id=:owner || ':' || id WHERE owner='legacy'") suspend fun claimLegacy(owner:String)
     @Query("SELECT count(*) FROM records WHERE owner='legacy'") suspend fun legacyCount():Int
@@ -194,18 +195,37 @@ data class Ledger(val offers: List<Evaluation> = emptyList(), val trips: List<Tr
     private suspend inline fun <reified T> put(id: String, kind: String, at: Long, value: T) { val owner=owner(); require(prefs==null || owner!="legacy") {"Inicia sesión antes de guardar"}; dao.put(Record(scopedId(owner,id), kind, at, codec.encodeToString(value),owner)) }
     suspend fun offer(value: Evaluation) { if (!value.offer.simulated) { val owner=owner(); put(value.offer.id, "offer", value.offer.timestamp, value); outbox?.enqueue(owner,value) } }
     suspend fun trip(value: Trip) {
-        require(!value.evaluation.offer.simulated) { "La simulación no se registra" }
-        require(value.status != TripStatus.COMPLETED || value.finalIncome?.signum() == 1) { "Confirma el ingreso final recibido" }
-        put(value.id, "trip", value.evaluation.offer.timestamp, value)
-        if(value.status in setOf(TripStatus.ACTIVE,TripStatus.COMPLETED)) outbox?.enqueue(owner(),value.evaluation,if(value.status==TripStatus.COMPLETED)MarketState.COMPLETED_CONFIRMED else MarketState.ACCEPTED_CONFIRMED)
+        val stored = if(value.automaticTracking != null) value.copy(finalIncome = value.evaluation.offer.fare) else value
+        require(!stored.evaluation.offer.simulated) { "La simulación no se registra" }
+        require(stored.automaticTracking == null || stored.evaluation.offer.fare.signum() == 1) { "Falta el importe ofrecido" }
+        require(stored.status != TripStatus.COMPLETED || stored.finalIncome?.signum() == 1) { "Confirma el ingreso del viaje" }
+        put(stored.id, "trip", stored.evaluation.offer.timestamp, stored)
+        if(stored.status in setOf(TripStatus.ACTIVE,TripStatus.COMPLETED)) outbox?.enqueue(owner(),stored.evaluation,if(stored.status==TripStatus.COMPLETED)MarketState.COMPLETED_CONFIRMED else MarketState.ACCEPTED_CONFIRMED)
     }
-    suspend fun pending(value: Evaluation) = database.withTransaction {
+    suspend fun pending(value: Evaluation, automatic: Boolean = false) = database.withTransaction {
         require(!value.offer.simulated)
         val owner=owner()
         if (dao.trip(scopedId(owner,value.offer.id),owner) == null) {
             val shift = dao.lastShift(owner)?.let { codec.decodeFromString<Shift>(it.payload) }?.takeIf { it.endedAt == null }
-            trip(Trip(id = value.offer.id, evaluation = value, shiftId = shift?.id))
+            trip(Trip(id = value.offer.id, evaluation = value, shiftId = shift?.id,
+                automaticTracking = if(automatic) AutomaticTripTracking(System.currentTimeMillis()) else null))
         }
+    }
+    /** Only a unique automatically recorded trip in the current shift may consume a ride screen. */
+    suspend fun observeDidiTrip(screen: DidiTripScreen, now: Long = System.currentTimeMillis()): Trip? = database.withTransaction {
+        val selected = owner()
+        val shift = dao.lastShift(selected)?.let { codec.decodeFromString<Shift>(it.payload) }?.takeIf { it.endedAt == null }
+        val tracked = dao.trips(selected).map { codec.decodeFromString<Trip>(it.payload) }.filter {
+            it.automaticTracking != null && it.evaluation.offer.platform == Platform.DIDI && (shift == null || it.shiftId == shift.id)
+        }
+        val candidates = tracked.filter { it.status in setOf(TripStatus.PENDING, TripStatus.ACTIVE) }
+        if(candidates.isEmpty() && screen.stage == DidiTripStage.RATING) return@withTransaction tracked.singleOrNull {
+            it.status == TripStatus.COMPLETED && it.finishedAt?.let { at -> now - at in 0..120_000 } == true
+        }
+        val current = candidates.singleOrNull() ?: return@withTransaction null
+        val updated = DidiTripLifecycle.advance(current, screen, now)
+        if(updated != current) trip(updated)
+        updated
     }
     suspend fun expense(value: Expense) {
         require(value.amount.signum() > 0) { "El gasto debe ser positivo" }

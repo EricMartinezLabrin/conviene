@@ -136,7 +136,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val report=Finance.summarize(trips,expenses,extras)
     val shift=ledger.shifts.firstOrNull {it.endedAt==null}
     val evaluated=ledger.offers.count {it.offer.country==config.country&&localDay(it.offer.timestamp)==today}
-    val energy=trips.filter {it.status==TripStatus.COMPLETED}.fold(BigDecimal.ZERO){sum,t->sum+(t.evaluation.energyCost?:BigDecimal.ZERO)}
+    val energy=trips.filter {it.incomeConfirmed}.fold(BigDecimal.ZERO){sum,t->sum+(t.evaluation.energyCost?:BigDecimal.ZERO)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         ContentCard {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -276,6 +276,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
         }
     }
     StatePill("${report.completedTrips} viajes · ${"%.1f".format(report.totalKm)} km  |  ${displayAmount(report.perKm,config.country)}/km · ${displayAmount(report.perHour,config.country)}/h",AppColors.muted)
+    if(report.pendingIncomeTrips > 0) Text("Importes parciales: ${report.pendingIncomeTrips} viaje(s) terminado(s) con ingreso por confirmar. Se excluyen de los importes y costos mostrados.",style=MaterialTheme.typography.bodySmall,color=AppColors.orange)
     if(!report.completeDurations)StatePill("Duración incompleta · $/h no disponible",AppColors.orange)
     ContentCard {
         Text("Últimos 7 días",style=MaterialTheme.typography.titleSmall)

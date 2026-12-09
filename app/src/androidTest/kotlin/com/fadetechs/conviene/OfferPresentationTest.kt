@@ -53,20 +53,37 @@ class OfferPresentationTest {
         } finally { compose.runOnUiThread { overlay.hide() } }
     }
 
-    @Test fun phoneChannelIsQuietWhileCarImportanceAndMessageActionsRemainAvailable() {
+    @Test fun realOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
+        checkQuietPhoneNotification(simulated = false)
+    }
+
+    @Test fun simulatedOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
+        checkQuietPhoneNotification(simulated = true)
+    }
+
+    private fun checkQuietPhoneNotification(simulated: Boolean) {
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         lateinit var vm: AppViewModel
         compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
         val notifications = OfferNotifications(context, vm.radar)
         val manager = context.getSystemService(NotificationManager::class.java)
-        val value = evaluation()
+        val value = evaluation().let { it.copy(offer = it.offer.copy(simulated = simulated)) }
+        fun awaitNotification(importance: Int): android.service.notification.StatusBarNotification {
+            compose.waitUntil(5_000) {
+                manager.activeNotifications.any { it.tag == "conviene-offer:presentation" &&
+                    manager.getNotificationChannel(it.notification.channelId).importance == importance }
+            }
+            return manager.activeNotifications.single { it.tag == "conviene-offer:presentation" }
+        }
         try {
-            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, true) }
-            val active = manager.activeNotifications.single { it.tag == "conviene-offer:presentation" }
+            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true) }
+            val active = awaitNotification(NotificationManager.IMPORTANCE_LOW)
             val notification = active.notification
             assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notification.channelId).importance)
+            assertEquals(NotificationCompat.PRIORITY_LOW, notification.priority)
+            assertNull(manager.getNotificationChannel(notification.channelId).sound)
             assertEquals(NotificationManager.IMPORTANCE_HIGH, CarAppExtender(notification).importance)
-            assertEquals("No conviene", CarAppExtender(notification).contentTitle.toString())
+            assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", CarAppExtender(notification).contentTitle.toString())
             val text = CarAppExtender(notification).contentText.toString()
             assertTrue(text.contains("100.00 MXN") && text.contains("10.00/km") && text.contains("300.00/h") && text.contains("10.0 km"))
             assertFalse(text.contains("min") || text.contains("responde", ignoreCase = true))
@@ -74,14 +91,12 @@ class OfferPresentationTest {
             assertEquals(text, style.messages.single().text.toString())
             assertTrue(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
             assertTrue(notification.actions.any { it.semanticAction == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ })
-            SystemClock.sleep(150)
-            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, false) }
-            val disconnected = manager.activeNotifications.single { it.tag == active.tag }.notification
-            assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(disconnected.channelId).importance)
-            assertTrue(disconnected.timeoutAfter < notification.timeoutAfter)
-            // Returning to the car does not create a second offer notification.
-            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true, true) }
+            // A repeated update neither promotes the phone channel nor duplicates the alert.
+            compose.runOnUiThread { notifications.update(listOf(value), "fixture", true) }
+            awaitNotification(NotificationManager.IMPORTANCE_LOW)
             assertEquals(1, manager.activeNotifications.count { it.tag == active.tag })
+            compose.runOnUiThread { notifications.update(emptyList(), "fixture", true) }
+            compose.waitUntil(5_000) { manager.activeNotifications.none { it.tag == active.tag } }
         } finally { compose.runOnUiThread { notifications.clear() } }
     }
 

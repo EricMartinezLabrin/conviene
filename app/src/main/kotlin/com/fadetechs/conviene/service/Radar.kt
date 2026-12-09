@@ -5,8 +5,6 @@ import android.content.*
 import android.os.*
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import androidx.car.app.connection.CarConnection
-import androidx.lifecycle.Observer
 import com.fadetechs.conviene.MainActivity
 import com.fadetechs.conviene.R
 import com.fadetechs.conviene.core.*
@@ -63,6 +61,28 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
         val config = prefs.config.first()
         if (platform !in config.enabled) { message.value = "${platform.label}: plataforma deshabilitada en Ajustes"; return@withLock }
         if (!prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
+        val rideScreen = if(platform == Platform.DIDI) DidiTripLifecycle.read(nodes, config.country) else null
+        if(rideScreen != null) {
+            try {
+                if(rideScreen.stage in setOf(DidiTripStage.PICKUP, DidiTripStage.WAITING, DidiTripStage.PIN)) {
+                    acceptanceTracker.captureAssignedDidiRide(SystemClock.elapsedRealtime())?.let { recordAcceptance(it) }
+                }
+                clearVisibleOffers()
+                if(prefs.owner.first() != readingOwner || !permitsScreenReading(platform) || !prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return@withLock
+                val trip = withContext(OwnerScope(readingOwner)) { ledger.observeDidiTrip(rideScreen) }
+                message.value = when {
+                    trip?.awaitingIncome == true -> "DiDi: viaje terminado; ingreso por confirmar en Finanzas"
+                    trip?.status == TripStatus.COMPLETED -> "DiDi: viaje completado; ingreso final registrado"
+                    trip == null -> "DiDi: no hay un viaje automático único para vincular; revisa Finanzas"
+                    rideScreen.stage == DidiTripStage.RATING -> "DiDi: falta confirmar el ingreso final; revisa Finanzas"
+                    else -> "DiDi: viaje detectado; registro automático activo"
+                }
+            } catch(e: CancellationException) { throw e }
+            catch(_: Exception) {
+                if(prefs.owner.first() == readingOwner) message.value = "No se pudo actualizar el viaje detectado; revisa Finanzas"
+            }
+            return@withLock
+        }
         val detected = parser.parseOffers(platform, config.country, nodes)
         val now = SystemClock.elapsedRealtime()
         // Refresh geometry even when the offer price/verdict has not changed or OCR is redundant.
@@ -76,6 +96,11 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
         }
         if(fromOcr && now - lastCompleteAccessibilityAt < 2000 && detected.isNotEmpty() && detected.all { item -> evaluations.value.any { it.evaluation.offer.signature == item.offer.signature && it.cardBounds == item.cardBounds } }) return@withLock
         val unavailableVisible = parser.hasUnavailableOffer(nodes)
+        if(unavailableVisible && detected.isEmpty()) {
+            clearVisibleOffers(); acceptanceTracker.clear(); tracker.clear()
+            message.value = "${platform.label}: oferta retirada"
+            return@withLock
+        }
         if(!fromOcr && !unavailableVisible && (now - lastOcrAt < 1500 || now < overlayStableUntil) &&
             (detected.size < evaluations.value.size || detected.any {
                 it.offer.totalKm == null || (it.offer.platform != Platform.INDRIVE && it.offer.totalMinutes == null) ||
@@ -93,7 +118,7 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
         val tracked = tracker.update(detected)
         val results = tracked.map { ScreenEvaluation(Profitability.evaluate(it.offer, config), it.cardBounds) }
         if(prefs.owner.first() != readingOwner || !active.value || revision != screenRevision) return@withLock
-        acceptanceTracker.observe(readingOwner, results, now)
+        acceptanceTracker.observe(readingOwner, results.filterNot { dismissed[it.evaluation.offer.id] == it.evaluation.offer.signature }, now)
         if(!fromOcr && results.all { it.evaluation.level != Level.UNKNOWN }) lastCompleteAccessibilityAt = now
         if(fromOcr) lastOcrAt = now
         lastValidAt = now
@@ -105,14 +130,31 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
             if(active.value && revision == screenRevision) evaluations.value = results.filterNot { dismissed[it.evaluation.offer.id] == it.evaluation.offer.signature }
         }
     }
-    fun captureAcceptance(platform: Platform, bounds: ScreenBounds?, text: String): ObservedAcceptance? =
-        if(active.value) acceptanceTracker.capture(platform, bounds, text, SystemClock.elapsedRealtime()) else null
+    fun captureAcceptance(platform: Platform, bounds: ScreenBounds?, text: String, currentNodes: List<ScreenText>? = null): ObservedAcceptance? =
+        if(active.value) acceptanceTracker.capture(platform, bounds, text, SystemClock.elapsedRealtime(), currentNodes) else null
+
+    fun rejectOffer(platform: Platform, bounds: ScreenBounds?) {
+        val candidates = evaluations.value.filter { !it.evaluation.offer.simulated && it.evaluation.offer.platform == platform }
+        val value = acceptedEvaluation(candidates, bounds, null) ?: candidates.singleOrNull()?.takeIf { item ->
+            val card = item.cardBounds
+            card == null || bounds == null || ScreenBounds(card.left - card.width / 6, card.top - card.height / 6,
+                card.right + card.width / 6, card.bottom + card.height / 6).contains(bounds.left + bounds.width / 2, bounds.centerY)
+        }?.evaluation
+        value?.offer?.id?.let { acceptanceTracker.remove(it); dismiss(it) }
+    }
+    fun expireOffers(now: Long = System.currentTimeMillis()) {
+        evaluations.value = evaluations.value.filter { it.evaluation.offer.simulated || now - it.evaluation.offer.timestamp in 0..60_000 }
+    }
 
     suspend fun recordAcceptance(value: ObservedAcceptance) {
         if (!permitsScreenReading(value.evaluation.offer.platform) || prefs.owner.first() != value.owner ||
             SystemClock.elapsedRealtime() - value.observedAt !in 0..5_000 ||
             !prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) return
-        withContext(OwnerScope(value.owner)) { ledger.pending(value.evaluation) }
+        withContext(OwnerScope(value.owner)) { ledger.pending(value.evaluation, automatic = true) }
+        // Once one ride is accepted, the other visible offers are no longer actionable.
+        evaluations.value.forEach { dismissed[it.evaluation.offer.id] = it.evaluation.offer.signature }
+        clearVisibleOffers()
+        acceptanceTracker.clear()
     }
     suspend fun simulate() {
         val config = prefs.config.first(); config.validate()
@@ -133,8 +175,9 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
         overlaySafety.value = null
         lastCompleteAccessibilityAt = 0L
         lastOcrAt = 0L
-        if(evaluations.value.any { it.cardBounds != null }) evaluations.value = emptyList()
+        if(evaluations.value.any { !it.evaluation.offer.simulated }) evaluations.value = emptyList()
     }
+    fun clearVisibleOffers() { screenChanged(); evaluations.value = emptyList() }
     fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); acceptanceTracker.clear(); dismissed.clear() }
     fun stop(reason: String = "Detector detenido") {
         // Publish the reason before observers react to the stopped state and destroy the service.
@@ -163,25 +206,17 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     private var startJob: Job? = null
     private var observing = false
     private var latestStartId = 0
-    private val carConnected = MutableStateFlow<Boolean?>(null)
-    private lateinit var carConnection: CarConnection
-    private val connectionObserver = Observer<Int> { carConnected.value = it == CarConnection.CONNECTION_TYPE_PROJECTION }
     override fun onCreate() {
         super.onCreate()
         // Android requires foreground promotion immediately, before async validation completes.
         startForeground(NOTIFICATION_ID, notification(this, "radar", "Conviene: iniciando", RadarService::class.java))
-        carConnection = CarConnection(this)
-        carConnection.type.observeForever(connectionObserver)
     }
     private fun observeSession() {
         if(observing) return
         observing = true
         scope.launch {
-            combine(radar.evaluations, prefs.owner, prefs.offerCarAlerts, carConnected) { values, owner, enabled, connected ->
-                // Wait for the initial asynchronous query instead of briefly alerting the phone
-                // as disconnected when the driver has already connected Android Auto.
-                if (connected != null) offerNotifications.update(values.map { it.evaluation }, owner, enabled, connected)
-                else if (!enabled || owner == "legacy") offerNotifications.clear()
+            combine(radar.evaluations, prefs.owner, prefs.offerCarAlerts) { values, owner, enabled ->
+                offerNotifications.update(values.map { it.evaluation }, owner, enabled)
             }.collect()
         }
         scope.launch {
@@ -211,6 +246,7 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                     radar.stop("Accesibilidad desactivada; vuelve a conceder el permiso"); break
                 }
                 if (!Settings.canDrawOverlays(this@RadarService)) { radar.stop("Falta permiso para mostrar la tarjeta"); break }
+                radar.expireOffers()
                 delay(1000)
             }
         }
@@ -278,7 +314,6 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         if(stopSelfResult(latestStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
     override fun onDestroy() {
-        carConnection.type.removeObserver(connectionObserver)
         offerNotifications.clear()
         sounds.stop()
         val reason = if(radar.active.value || radar.starting.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
