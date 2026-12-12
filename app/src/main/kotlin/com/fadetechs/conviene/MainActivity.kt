@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.fadetechs.conviene.service.CaptureService
+import com.fadetechs.conviene.service.RadarStopNotifications
 import com.fadetechs.conviene.ui.*
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -37,6 +38,7 @@ import androidx.core.view.WindowCompat
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model.editTripId.value = intent.getStringExtra("edit_trip")
+        consumeRadarReview(intent)
         setContent {
             var disclosure by rememberSaveable { mutableStateOf<ScreenReadingPermission?>(null) }
             val consentScope = rememberCoroutineScope()
@@ -94,6 +96,16 @@ import androidx.core.view.WindowCompat
             }
         }
     }
-    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess(); model.checkAppUpdate() }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); model.editTripId.value = intent.getStringExtra("edit_trip") }
+    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess(); model.checkAppUpdate(); model.checkInterruptedRadar() }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent); model.editTripId.value = intent.getStringExtra("edit_trip")
+        consumeRadarReview(intent)
+    }
+    private fun consumeRadarReview(intent: Intent) {
+        if(intent.action==RadarStopNotifications.REVIEW_ACTION) {
+            model.reviewRadarRequested.value=true
+            // This is a one-time navigation request, not the destination after every configuration change.
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+        }
+    }
 }

@@ -26,6 +26,8 @@ internal fun offerNotificationText(value: Evaluation): String {
         append(" · ${amount(value.offeredPerKm)}/km")
         append(" · ${amount(value.offeredPerHour)}/h")
         append(" · ${quantity(value.offer.totalKm)} km")
+        val minutes = value.offer.totalMinutes?.takeIf { it.isFinite() && it >= 0 }
+        append(" · Tiempo total: ${minutes?.let { String.format(java.util.Locale.US, "%.0f min", it) } ?: "Sin datos"}")
     }
 }
 

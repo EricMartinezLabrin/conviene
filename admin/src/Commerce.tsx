@@ -23,6 +23,7 @@ import {
 import { makeApi, type Stats } from "./api";
 import { Trend } from "./Analysis";
 import { PlayPrices } from "./PlayPrices";
+import { InvitationDialog, InvitationHistory } from "./RegistrationInvitations";
 import {
   DashboardShell,
   EmptyState,
@@ -287,14 +288,7 @@ function CommercePanel({
     [end, setEnd] = useState(today);
   const [country, setCountry] = useState(""),
     [method, setMethod] = useState("");
-  const [customer, setCustomer] = useState({
-    id: crypto.randomUUID(),
-    subject: "",
-    name: "",
-    country: actor.country ?? "MX",
-    email: "",
-    phone: "",
-  });
+  const [invitationRevision, setInvitationRevision] = useState(0);
   const [sale, setSale] = useState({
     id: crypto.randomUUID(),
     customer: "",
@@ -312,7 +306,7 @@ function CommercePanel({
     parent: actor.subject,
     active: true,
   });
-  const [review, setReview] = useState<"customer" | "sale" | "member" | null>(
+  const [review, setReview] = useState<"sale" | "member" | null>(
       null,
     ),
     [voiding, setVoiding] = useState<Sale | null>(null),
@@ -375,11 +369,6 @@ function CommercePanel({
   useEffect(() => {
     void action(load);
   }, [api]);
-  useEffect(() => {
-    if (page !== "customers") return;
-    const timer = window.setInterval(() => { void loadRegistrations().catch(() => setError("No se pudo actualizar el listado de registros.")); }, 60000);
-    return () => window.clearInterval(timer);
-  }, [api, page, search]);
   function reviewSale() {
     if (
       !sale.customer ||
@@ -395,18 +384,6 @@ function CommercePanel({
   }
   async function submit() {
     await action(async () => {
-      if (review === "customer") {
-        await api("/v1/admin/commerce/customers", "POST", customer);
-        setCustomer({
-          ...customer,
-          id: crypto.randomUUID(),
-          subject: "",
-          name: "",
-          email: "",
-          phone: "",
-        });
-        await loadCustomers();
-      }
       if (review === "sale") {
         await api("/v1/admin/commerce/sales", "POST", sale);
         setSale({ ...sale, id: crypto.randomUUID(), amount: "", note: "" });
@@ -790,8 +767,8 @@ function CommercePanel({
                     },
                     {
                       icon: "users",
-                      label: "Agregar un cliente",
-                      detail: "Vincula una cuenta de Conviene",
+                      label: "Invitar un cliente",
+                      detail: "Envía un correo para completar el registro",
                       run: () => {
                         setError("");
                         setCustomerOpen(true);
@@ -905,7 +882,7 @@ function CommercePanel({
                 }}
                 startIcon={<Icon name="plus" />}
               >
-                Agregar cliente
+                Invitar cliente
               </Button>
             }
           />
@@ -1090,7 +1067,7 @@ function CommercePanel({
                 }}
                 startIcon={<Icon name="plus" />}
               >
-                Agregar miembro
+                Invitar miembro
               </Button>
             }
           />
@@ -1162,7 +1139,7 @@ function CommercePanel({
             ) : (
               <EmptyState
                 title="Tu equipo comienza aquí"
-                description="Agrega miembros con una cuenta de Clerk existente."
+                description="Invita por correo a las personas que formarán tu equipo."
                 icon="team"
               />
             )}
@@ -1320,189 +1297,12 @@ function CommercePanel({
           })}>Confirmar asignación</Button>
         </DialogActions>
       </Dialog>
-      <Dialog
-        open={customerOpen}
-        onClose={() => {
-          if (!busy) setCustomerOpen(false);
-        }}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>Agregar cliente</DialogTitle>
-        <DialogContent>
-          {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {error}
-            </Alert>
-          )}
-          <Stack spacing={2}>
-            <Typography>
-              El cliente debe tener una cuenta de Conviene. Copia su User ID de
-              Clerk; registrar este formulario no crea una cuenta ni una
-              contraseña.
-            </Typography>
-            {(["subject", "name", "email", "phone"] as const).map((k) => (
-              <TextField
-                key={k}
-                label={
-                  {
-                    subject: "User ID de Clerk (user_...)",
-                    name: "Nombre del cliente",
-                    email: "Correo (opcional)",
-                    phone: "Teléfono (opcional)",
-                  }[k]
-                }
-                value={customer[k]}
-                onChange={(e) =>
-                  setCustomer({ ...customer, [k]: e.target.value })
-                }
-              />
-            ))}
-            <TextField
-              select
-              label="País del cliente"
-              value={customer.country}
-              onChange={(e) =>
-                setCustomer({ ...customer, country: e.target.value })
-              }
-            >
-              {["MX", "CL"].map((v) => (
-                <MenuItem key={v} value={v}>
-                  {v}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  !/^user_[A-Za-z0-9]+$/.test(customer.subject) ||
-                  !customer.name.trim()
-                ) {
-                  setError("Indica nombre y User ID válido de Clerk");
-                  return;
-                }
-                setReview("customer");
-              }}
-            >
-              Revisar cliente
-            </Button>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={busy} onClick={() => setCustomerOpen(false)}>
-            Cerrar
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog
-        open={teamOpen}
-        onClose={() => {
-          if (!busy) setTeamOpen(false);
-        }}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>Agregar miembro</DialogTitle>
-        <DialogContent>
-          {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {error}
-            </Alert>
-          )}
-          <Stack spacing={2}>
-            <Alert severity="info">
-              Los miembros deben iniciar sesión con su cuenta de Clerk. La
-              asignación de rango, país y superior queda fija para preservar el
-              historial. Puedes desactivar su acceso. Un líder solo administra
-              sus vendedores.
-            </Alert>
-            <TextField
-              label="User ID del miembro"
-              value={member.subject}
-              onChange={(e) =>
-                setMember({ ...member, subject: e.target.value })
-              }
-            />
-            <TextField
-              label="Nombre"
-              value={member.name}
-              onChange={(e) => setMember({ ...member, name: e.target.value })}
-            />
-            {actor.role === "SUPERADMIN" && (
-              <>
-                <TextField
-                  select
-                  label="Rango"
-                  value={member.role}
-                  onChange={(e) =>
-                    setMember({
-                      ...member,
-                      role: e.target.value,
-                      parent: actor.subject,
-                    })
-                  }
-                >
-                  {["LEADER", "SELLER"].map((v) => (
-                    <MenuItem key={v} value={v}>
-                      {roles[v]}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <TextField
-                  select
-                  label="País del equipo"
-                  value={member.country}
-                  onChange={(e) =>
-                    setMember({
-                      ...member,
-                      country: e.target.value,
-                      parent: actor.subject,
-                    })
-                  }
-                >
-                  {["MX", "CL"].map((v) => (
-                    <MenuItem key={v} value={v}>
-                      {v}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <TextField
-                  select
-                  label="Superior directo"
-                  value={member.parent}
-                  onChange={(e) =>
-                    setMember({ ...member, parent: e.target.value })
-                  }
-                >
-                  <MenuItem value={actor.subject}>Yo · Superadmin</MenuItem>
-                  {member.role === "SELLER" &&
-                    team
-                      .filter(
-                        (m) =>
-                          m.role === "LEADER" &&
-                          m.active &&
-                          m.country === member.country,
-                      )
-                      .map((m) => (
-                        <MenuItem key={m.subject} value={m.subject}>
-                          {m.name} · {m.country}
-                        </MenuItem>
-                      ))}
-                </TextField>
-              </>
-            )}
-            <Button disabled={busy} onClick={() => setReview("member")}>
-              Revisar miembro
-            </Button>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={busy} onClick={() => setTeamOpen(false)}>
-            Cerrar
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {(page === "customers" || page === "team") && <InvitationHistory api={api} kind={page === "customers" ? "CUSTOMER" : "TEAM"} revision={invitationRevision}
+        onRefresh={async () => { await loadCustomers(); setTeam(await api<Staff[]>("/v1/admin/commerce/team")); }} />}
+      <InvitationDialog api={api} actor={actor} team={team} kind="CUSTOMER" open={customerOpen}
+        onClose={() => setCustomerOpen(false)} onSent={() => { setCustomerOpen(false); setInvitationRevision(v => v + 1); setNotice("Invitación enviada. El cliente aparecerá en tu cartera cuando complete su registro."); }} />
+      <InvitationDialog api={api} actor={actor} team={team} kind="SELLER" open={teamOpen}
+        onClose={() => setTeamOpen(false)} onSent={() => { setTeamOpen(false); setInvitationRevision(v => v + 1); setNotice("Invitación enviada. El miembro se incorporará al equipo cuando termine su registro."); }} />
       <Dialog
         open={!!selectedSale}
         onClose={() => setSelectedSale(null)}
@@ -1578,11 +1378,7 @@ function CommercePanel({
       >
         <DialogTitle>
           Confirmar{" "}
-          {review === "sale"
-            ? "venta o regalo"
-            : review === "customer"
-              ? "cliente"
-              : "miembro"}
+          {review === "sale" ? "venta o regalo" : "miembro"}
         </DialogTitle>
         <DialogContent>
           {error && (
@@ -1606,9 +1402,7 @@ function CommercePanel({
                     Días: sale.days,
                     Nota: sale.note,
                   }
-                : review === "customer"
-                  ? customer
-                  : member,
+                : { Nombre: member.name, Rango: roles[member.role], País: member.country, Estado: member.active ? "Activo" : "Desactivado" },
             ).map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>

@@ -14,6 +14,37 @@ import org.junit.Test
 
 class RadarStartupUiTest {
     @get:Rule val compose=createAndroidComposeRule<MainActivity>()
+    @org.junit.Before fun allowRealAccessibilityBinding() {
+        androidx.test.uiautomator.Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    }
+    @Test fun playWithoutActiveAccessOpensPremiumAndCanBeDismissedAndOpenedAgain() {
+        require(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Use an isolated emulator" }
+        val model=ViewModelProvider(compose.activity)[AppViewModel::class.java]
+        runBlocking {
+            model.prefs.bindAccount("radar-upgrade-ui-fixture",false)
+            model.prefs.confirmAccountCountry(Country.MX)
+            model.prefs.saveConfig(DriverConfig(configured=true,energyPrice=decimal("24"),efficiency=12.0,
+                maintenancePerKm=decimal("0.8"),yellowKm=decimal("6"),yellowHour=decimal("120"),
+                greenKm=decimal("10"),greenHour=decimal("180"),dailyGoal=decimal("800")))
+            model.prefs.setDevelopmentAccess(false)
+            model.prefs.saveEntitlement(Entitlement())
+        }
+        try {
+            compose.waitUntil(10_000) { model.config.value.configured && !model.entitlement.value.permitsAnalysis(System.currentTimeMillis()) }
+            compose.onNodeWithTag("nav_home").performClick()
+            repeat(2) {
+                compose.onNodeWithTag("radar_control").performScrollTo().performClick()
+                compose.onNodeWithTag("premium_sheet").assertIsDisplayed()
+                compose.onNodeWithText("Conviene Premium").assertIsDisplayed()
+                assertFalse(model.radar.active.value)
+                assertFalse(model.radar.starting.value)
+                assertNull(model.error.value)
+                UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+                compose.onNodeWithTag("premium_sheet").assertDoesNotExist()
+            }
+        } finally { model.stopRadar() }
+    }
+
     @Test fun startingShiftAlsoStartsRadarAndKeepsOneOpenShift() {
         require(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Use an isolated emulator" }
         val device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -87,9 +118,10 @@ class RadarStartupUiTest {
             assertTrue(model.radar.message.value.contains("aviso"))
             compose.onNodeWithText("Radar en pausa").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("radar_control").performScrollTo().performClick()
-            compose.waitUntil(10000) { !model.radar.starting.value && model.error.value!=null }
+            compose.onNodeWithTag("accessibility_recovery_dialog").assertIsDisplayed()
             assertFalse(model.radar.active.value)
-            assertEquals(model.error.value,model.radar.message.value)
+            assertFalse(model.radar.starting.value)
+            assertNull(model.error.value)
         } catch(failure:Throwable) {
             println("RADAR_FIXTURE active=${model.radar.active.value} starting=${model.radar.starting.value} message=${model.radar.message.value} error=${model.error.value} lifecycle=${compose.activity.lifecycle.currentState} activeCollectors=${model.radar.active.subscriptionCount.value} messageCollectors=${model.radar.message.subscriptionCount.value}")
             runCatching { println(compose.onRoot(useUnmergedTree=true).printToString(maxDepth=5)) }

@@ -29,6 +29,20 @@ fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> Mar
             call.respond(withContext(Dispatchers.IO) { store.entitlement(who.subject) })
         }
         route("/v1/admin/commerce") {
+            get("/invitations") {
+                val who=call.who()
+                call.respond(withContext(Dispatchers.IO) { store.invitations(who) })
+            }
+            post("/invitations") {
+                val who=call.who(); val input=call.marketBody<RegistrationInvitationInput>()
+                val clerk=directory ?: throw MarketFailure(503,"CLERK_INVITATIONS_DISABLED")
+                call.respond(withContext(Dispatchers.IO) { clerk.invite(who,input) })
+            }
+            post("/invitations/{id}/retry") {
+                val who=call.who(); val id=call.parameters["id"]!!
+                val clerk=directory ?: throw MarketFailure(503,"CLERK_INVITATIONS_DISABLED")
+                call.respond(withContext(Dispatchers.IO) { clerk.invite(who,store.invitationInput(who,id)) })
+            }
             get("/registrations") {
                 val who=call.who()
                 call.respond(withContext(Dispatchers.IO) { store.registeredAccounts(who,call.request.queryParameters["search"].orEmpty(),call.request.queryParameters["before"]) })

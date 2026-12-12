@@ -117,6 +117,17 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     val offerCarAlerts:Flow<Boolean> = context.preferences.data.map { p -> p[scopedInt(p,offerCarAlertsKey)] == 1 }.distinctUntilChanged()
     suspend fun saveOfferCarAlerts(enabled:Boolean) { editForAccount { p -> p[scopedInt(p,offerCarAlertsKey)]=if(enabled) 1 else 0 } }
     private val wizardDraftKey=stringPreferencesKey("wizard_draft")
+    private val initialSetupKey=stringPreferencesKey("initial_setup_stage")
+    val initialSetupProgress: Flow<InitialSetupProgress> = context.preferences.data.map { p ->
+        val configured=p[scoped(p,configKey)]?.let {codec.decodeFromString<DriverConfig>(it).configured} == true
+        val stage=p[scoped(p,initialSetupKey)]?.let {runCatching {InitialSetupStage.valueOf(it)}.getOrNull()}
+            ?: if(configured) InitialSetupStage.COMPLETE else InitialSetupStage.WELCOME
+        InitialSetupProgress(LocalIdentity.open(p[identityKey])?.let(::accountOwner) ?: "legacy",stage)
+    }.distinctUntilChanged()
+    suspend fun saveInitialSetupStage(stage: InitialSetupStage) { editForAccount { p ->
+        if(stage==InitialSetupStage.COMPLETE) require(p[scoped(p,configKey)]?.let {codec.decodeFromString<DriverConfig>(it).configured} == true) {"Completa primero los datos del vehículo"}
+        p[scoped(p,initialSetupKey)]=stage.name
+    } }
     val wizardDraft:Flow<String?> = context.preferences.data.map {p->p[scoped(p,wizardDraftKey)]}
     suspend fun saveWizardDraft(encoded:String) {codec.decodeFromString<DriverConfig>(encoded);editForAccount {p->p[scoped(p,wizardDraftKey)]=encoded}}
     val appearance:Flow<String> = context.preferences.data.map { p -> p[scoped(p,appearanceKey)] ?: "SYSTEM" }
@@ -138,7 +149,7 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
         val verified = p[scoped(p,entitlementKey)]?.let { runCatching { codec.decodeFromString<Entitlement>(it) }.getOrNull() } ?: Entitlement()
         val manual = p[scoped(p,stringPreferencesKey("manual_access"))]?.let { runCatching { codec.decodeFromString<Entitlement>(it) }.getOrNull() } ?: Entitlement()
         val now = System.currentTimeMillis()
-        effectiveEntitlement(verifiedAccess(verified, manual, now), p[scopedLong(p,developmentUntilKey)], now, BuildConfig.DEBUG)
+        effectiveEntitlement(verifiedAccess(verified, manual, now, BuildConfig.DIRECT_DISTRIBUTION), p[scopedLong(p,developmentUntilKey)], now, BuildConfig.DEBUG)
     }
     val parking: Flow<Parking?> = context.preferences.data.map { p -> p[scoped(p,parkingKey)]?.let { runCatching { codec.decodeFromString<Parking>(it) }.getOrNull() } }
     val previousConfig:Flow<DriverConfig?> = context.preferences.data.map { p -> p[scoped(p,stringPreferencesKey("previous_config"))]?.let { codec.decodeFromString<DriverConfig>(it) } }

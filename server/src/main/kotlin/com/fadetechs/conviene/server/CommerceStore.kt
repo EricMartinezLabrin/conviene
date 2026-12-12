@@ -22,8 +22,9 @@ import java.util.UUID
 @Serializable data class CommerceAudit(val id: Long, val actor: String, val action: String, val resource: String, val createdAt: Long)
 
 /** Historical ownership is recorded on each row. Moving a person never transfers past clients or money. */
-class CommerceStore(private val store: MarketStore) {
+class CommerceStore(private val store: MarketStore, private val adminSubjects: Set<String> = emptySet()) {
     internal fun syncAccount(value: ClerkAccount) = store.transaction { c ->
+        lockCustomer(c,value.subject)
         c.prepareStatement("INSERT INTO market.registered_accounts(subject,name,email,created_at,synced_at) VALUES (?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET name=EXCLUDED.name,email=EXCLUDED.email,synced_at=EXCLUDED.synced_at").use { s ->
             s.setString(1,value.subject); s.setString(2,value.name); s.setString(3,value.email); s.setLong(4,value.createdAt); s.setLong(5,System.currentTimeMillis()); s.executeUpdate()
         }
@@ -31,6 +32,7 @@ class CommerceStore(private val store: MarketStore) {
         c.prepareStatement("UPDATE market.customers SET name=?,email=? WHERE subject=?").use { s ->
             s.setString(1,value.name); s.setString(2,value.email); s.setString(3,value.subject); s.executeUpdate()
         }
+        completeInvitation(c, value)
     }
     fun confirmCountry(principal: MarketPrincipal, country: Country) = store.transaction { c ->
         c.prepareStatement("INSERT INTO market.registered_accounts(subject,country,created_at) VALUES (?,?,?) ON CONFLICT(subject) DO UPDATE SET country=EXCLUDED.country").use { s ->
@@ -88,6 +90,112 @@ class CommerceStore(private val store: MarketStore) {
         }
         audit(c,who,"ACCOUNT_ASSIGNED",account)
         Customer(id.toString(),account,profile.name.ifBlank { "Cuenta de Conviene" },country,profile.email,"",seller)
+    }
+    private fun invitation(r: ResultSet): RegistrationInvitation = RegistrationInvitation(
+        r.getObject("id").toString(), r.getString("email"), r.getString("name"), Country.valueOf(r.getString("country")),
+        r.getString("kind"), r.getString("status"), r.getLong("created_at"), (r.getObject("expires_at") as? Number)?.toLong()
+    )
+    fun invitations(principal: MarketPrincipal): List<RegistrationInvitation> = store.transaction(true) { c ->
+        val who = actor(c, principal)
+        // Invitations are visible to their sender; superadmin can also supervise all senders.
+        c.prepareStatement("SELECT * FROM market.registration_invitations ${if(who.role == "SUPERADMIN") "" else "WHERE actor=?"} ORDER BY created_at DESC LIMIT 100").use { s ->
+            if(who.role != "SUPERADMIN") s.setString(1, who.subject)
+            s.executeQuery().use { r -> buildList { while(r.next()) {
+                val row = invitation(r).copy(canRetry = r.getString("actor") == who.subject)
+                add(if(row.status == "PENDING" && row.expiresAt != null && row.expiresAt <= System.currentTimeMillis()) row.copy(status="EXPIRED") else row)
+            } } }
+        }
+    }
+    internal fun invitationInput(principal: MarketPrincipal, id: String): RegistrationInvitationInput = store.transaction(true) { c ->
+        val who = actor(c,principal)
+        c.prepareStatement("SELECT * FROM market.registration_invitations WHERE id=? AND actor=?").use { s ->
+            s.setObject(1,UUID.fromString(id)); s.setString(2,who.subject); s.executeQuery().use { r ->
+                if(!r.next()) throw MarketFailure(404,"INVITATION_NOT_FOUND")
+                RegistrationInvitationInput(id,r.getString("email"),r.getString("name"),Country.valueOf(r.getString("country")),r.getString("kind"),r.getString("phone"),r.getString("parent"))
+            }
+        }
+    }
+    fun prepareInvitation(principal: MarketPrincipal, raw: RegistrationInvitationInput): RegistrationInvitation = store.transaction { c ->
+        val input = raw.normalized(); val who = actor(c, principal)
+        val parent = input.parent.ifBlank { who.subject }
+        if(who.role != "SUPERADMIN" && input.country != who.country) throw MarketFailure(403, "COUNTRY_SCOPE_REQUIRED")
+        when(input.kind) {
+            "LEADER" -> if(who.role != "SUPERADMIN" || parent != who.subject) throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
+            "SELLER" -> {
+                if(who.role == "SELLER" || who.role == "LEADER" && parent != who.subject) throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
+                if(parent != who.subject) {
+                    val leader = staff(c, parent) ?: throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
+                    if(leader.role != "LEADER" || !leader.active || leader.country != input.country) throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
+                }
+            }
+            "CUSTOMER" -> require(parent == who.subject)
+        }
+        lockCustomer(c, "invitation:${input.email}")
+        c.prepareStatement("SELECT * FROM market.registration_invitations WHERE id=?").use { s ->
+            s.setObject(1, UUID.fromString(input.id)); s.executeQuery().use { r -> if(r.next()) {
+                val old = invitation(r)
+                if(r.getString("actor") != who.subject || old.email != input.email || old.name != input.name || old.country != input.country || old.kind != input.kind || r.getString("parent") != parent || r.getString("phone") != input.phone)
+                    throw MarketFailure(409, "INVITATION_REQUEST_CONFLICT")
+                return@transaction old
+            } }
+        }
+        c.prepareStatement("UPDATE market.registration_invitations SET status='EXPIRED' WHERE email=? AND status='PENDING' AND expires_at<=?").use { s ->
+            s.setString(1,input.email); s.setLong(2,System.currentTimeMillis()); s.executeUpdate()
+        }
+        c.prepareStatement("SELECT 1 FROM market.registration_invitations WHERE email=? AND status IN ('DRAFT','PENDING')").use { s ->
+            s.setString(1,input.email); s.executeQuery().use { if(it.next()) throw MarketFailure(409,"INVITATION_ALREADY_PENDING") }
+        }
+        c.prepareStatement("SELECT 1 FROM market.registered_accounts WHERE lower(email)=? UNION ALL SELECT 1 FROM market.customers WHERE lower(email)=? LIMIT 1").use { s ->
+            s.setString(1,input.email); s.setString(2,input.email); s.executeQuery().use { if(it.next()) throw MarketFailure(409,"INVITATION_ACCOUNT_EXISTS") }
+        }
+        val now = System.currentTimeMillis()
+        c.prepareStatement("INSERT INTO market.registration_invitations(id,email,name,phone,country,kind,actor,parent,created_at) VALUES (?,?,?,?,?,?,?,?,?)").use { s ->
+            s.setObject(1,UUID.fromString(input.id)); s.setString(2,input.email); s.setString(3,input.name); s.setString(4,input.phone); s.setString(5,input.country.name)
+            s.setString(6,input.kind); s.setString(7,who.subject); s.setString(8,parent); s.setLong(9,now); s.executeUpdate()
+        }
+        audit(c,who,"INVITATION_PREPARED",input.id)
+        RegistrationInvitation(input.id,input.email,input.name,input.country,input.kind,"DRAFT",now)
+    }
+    internal fun invitationSent(id: String, providerId: String, expiresAt: Long) = store.transaction { c ->
+        c.prepareStatement("UPDATE market.registration_invitations SET provider_id=?,expires_at=?,status='PENDING' WHERE id=? AND status='DRAFT'").use { s ->
+            s.setString(1,providerId); s.setLong(2,expiresAt); s.setObject(3,UUID.fromString(id)); s.executeUpdate()
+        }
+    }
+    /** Only Clerk's server-controlled metadata and a verified invited address can bind a registration. */
+    private fun completeInvitation(c: Connection, account: ClerkAccount) {
+        val id = account.invitationId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+        c.prepareStatement("SELECT * FROM market.registration_invitations WHERE id=? FOR UPDATE").use { s ->
+            s.setObject(1,id); s.executeQuery().use { r ->
+                if(!r.next() || r.getString("status") !in setOf("DRAFT","PENDING","EXPIRED")) return
+                if(account.verifiedEmails.none { it.equals(r.getString("email"),ignoreCase=true) }) return
+                val sender = r.getString("actor")
+                val principal = MarketPrincipal(sender,if(sender in adminSubjects) "admin" else "driver")
+                val country = Country.valueOf(r.getString("country")); val kind = r.getString("kind")
+                // Revalidate current permissions. Disabling a sender/team must also stop pending grants.
+                val who = try { actor(c,principal) } catch(_: MarketFailure) { null }
+                val parent = r.getString("parent")
+                val allowed = who != null && (who.role == "SUPERADMIN" || who.country == country) && when(kind) {
+                    "CUSTOMER" -> true
+                    "LEADER" -> who.role == "SUPERADMIN" && parent == sender
+                    else -> who.role in setOf("SUPERADMIN","LEADER") && (who.role == "SUPERADMIN" || parent == sender) &&
+                        (parent == sender || staff(c,parent)?.let { it.active && it.role == "LEADER" && it.country == country } == true)
+                }
+                lockCustomer(c,account.subject)
+                val alreadyAssigned = c.prepareStatement("SELECT 1 FROM market.customers WHERE subject=? UNION ALL SELECT 1 FROM market.staff WHERE subject=? LIMIT 1").use { q ->
+                    q.setString(1,account.subject); q.setString(2,account.subject); q.executeQuery().use { it.next() }
+                }
+                val status = if(!allowed || alreadyAssigned || account.subject == sender) "BLOCKED" else {
+                    if(kind == "CUSTOMER") saveCustomer(c,principal,CustomerInput(UUID.randomUUID().toString(),account.subject,r.getString("name"),country,r.getString("email"),r.getString("phone")))
+                    else saveStaff(c,principal,StaffMember(account.subject,r.getString("name"),kind,country,parent))
+                    c.prepareStatement("UPDATE market.registered_accounts SET country=COALESCE(country,?) WHERE subject=?").use { q -> q.setString(1,country.name); q.setString(2,account.subject); q.executeUpdate() }
+                    "ACCEPTED"
+                }
+                c.prepareStatement("UPDATE market.registration_invitations SET status=?,subject=? WHERE id=?").use { q ->
+                    q.setString(1,status); q.setString(2,account.subject); q.setObject(3,id); q.executeUpdate()
+                }
+                if(who != null) audit(c,who,"INVITATION_$status",id.toString())
+            }
+        }
     }
     private fun lockCustomer(c: Connection, account: String) {
         c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 17))").use { s -> s.setString(1,account); s.execute() }
@@ -147,7 +255,8 @@ class CommerceStore(private val store: MarketStore) {
             s.executeQuery().use { r -> buildList { while (r.next()) add(StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"))) } }
         }
     }
-    fun saveStaff(principal: MarketPrincipal, value: StaffMember): StaffMember = store.transaction { c ->
+    fun saveStaff(principal: MarketPrincipal, value: StaffMember): StaffMember = store.transaction { c -> saveStaff(c, principal, value) }
+    private fun saveStaff(c: Connection, principal: MarketPrincipal, value: StaffMember): StaffMember = run {
         val who = actor(c, principal); subject(value.subject); subject(value.parent)
         require(value.name.isNotBlank() && value.name.length <= 120 && value.subject != value.parent)
         require(value.role in setOf("LEADER", "SELLER"))
@@ -192,7 +301,8 @@ class CommerceStore(private val store: MarketStore) {
             s.executeQuery().use { r -> buildList { while (r.next()) add(customer(r)) } }
         }
     }
-    fun saveCustomer(principal: MarketPrincipal, input: CustomerInput): Customer = store.transaction { c ->
+    fun saveCustomer(principal: MarketPrincipal, input: CustomerInput): Customer = store.transaction { c -> saveCustomer(c, principal, input) }
+    private fun saveCustomer(c: Connection, principal: MarketPrincipal, input: CustomerInput): Customer = run {
         val who = actor(c, principal); val id = UUID.fromString(input.id); subject(input.subject)
         require(input.name.isNotBlank() && input.name.length <= 120 && input.email.length <= 254 && input.phone.length <= 40)
         lockCustomer(c,input.subject)

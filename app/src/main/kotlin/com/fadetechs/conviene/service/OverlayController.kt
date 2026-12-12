@@ -69,7 +69,7 @@ import javax.inject.Singleton
             ScreenBounds(position[0], position[1], position[0] + current.width, position[1] + current.height)
         }
     }
-    private fun guarded(value: Evaluation) = value.level == Level.LOW && !value.offer.simulated
+    private fun guarded(value: Evaluation) = !value.offer.simulated
     private fun usableScreen(): ScreenBounds {
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val window = wm.currentWindowMetrics
@@ -84,29 +84,27 @@ import javax.inject.Singleton
         }
         return ScreenBounds(0, bar("status_bar_height"), metrics.widthPixels, metrics.heightPixels - bar("navigation_bar_height"))
     }
-    /** Rechecked before attach, resize, drag and every geometry update; unknown/stale evidence hides it. */
+    /** Prefer a position outside reject controls. Uncertain geometry keeps a visible, touch-through card. */
     private fun protect(view: View): Boolean {
         val guard = guards[view] ?: return true
-        fun hideUnsafe(): Boolean {
-            val oldFlags = guard.params.flags
-            guard.params.flags = oldFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            view.visibility = View.INVISIBLE
-            if (view.isAttachedToWindow && oldFlags != guard.params.flags) runCatching { wm.updateViewLayout(view, guard.params) }
-            return false
-        }
         val safety = radar.overlaySafety.value
-        if (safety == null || safety.revision != radar.screenRevision || safety.controls.isEmpty() ||
-            android.os.SystemClock.elapsedRealtime() - safety.observedAt !in 0..2_000) {
-            return hideUnsafe()
-        }
+        val controls = safety?.takeIf { it.revision == radar.screenRevision }?.controls.orEmpty()
+        val reliable = controls.isNotEmpty() && safety != null &&
+            android.os.SystemClock.elapsedRealtime() - safety.observedAt in 0..2_000
         val params = guard.params
+        val oldWidth = params.width
+        val oldHeight = params.height
         val margin = (24 * context.resources.displayMetrics.density).toInt()
-        fun placement(): ScreenBounds? {
+        fun placement(protected: List<ScreenBounds> = controls): ScreenBounds? {
+            val screen = usableScreen()
+            params.width = minOf(params.width, screen.width)
             view.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-            return safeOverlayBounds(usableScreen(), params.width, view.measuredHeight,
-                ScreenBounds(params.x, params.y, params.x + params.width, params.y + view.measuredHeight),
-                safety.controls + safety.cards, margin)
+            val height = minOf(view.measuredHeight, screen.height)
+            params.height = if (view.measuredHeight > screen.height) screen.height else WindowManager.LayoutParams.WRAP_CONTENT
+            return safeOverlayBounds(screen, params.width, height,
+                ScreenBounds(params.x, params.y, params.x + params.width, params.y + height),
+                protected, margin)
         }
         var bounds = placement()
         var minimized = false
@@ -118,14 +116,25 @@ import javax.inject.Singleton
             view.addView(TextView(context).apply {
                 text = guard.value.level.label(); textSize = 20f; setTextColor(foreground(guard.value.level))
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                contentDescription = "No conviene; toca para abrir el detalle"
+                contentDescription = "${guard.value.level.label()}; toca para abrir el detalle"
             })
             view.setOnClickListener { scope.launch { showDetail(guard.value) } }
             bounds = placement()
         }
-        if (bounds == null) return hideUnsafe()
-        val changed = minimized || params.x != bounds.left || params.y != bounds.top || params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
-        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        val touchThrough = !reliable || bounds == null
+        // If even the minimum card cannot avoid a reported target, never intercept touches there.
+        // Android 12+ also requires low combined window opacity for touches through untrusted overlays.
+        bounds = bounds ?: placement(emptyList()) ?: return false
+        val oldFlags = params.flags
+        val oldAlpha = params.alpha
+        params.flags = if (touchThrough) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        val opacityLimit = if (android.os.Build.VERSION.SDK_INT >= 31)
+            context.getSystemService(android.hardware.input.InputManager::class.java).maximumObscuringOpacityForTouch else 0.8f
+        // Sum <= limit also bounds combined opacity when several offer cards overlap.
+        params.alpha = if (touchThrough) minOf(0.7f, opacityLimit) / guards.size.coerceAtLeast(1) else 1f
+        val changed = minimized || params.x != bounds.left || params.y != bounds.top || oldFlags != params.flags || oldAlpha != params.alpha ||
+            oldWidth != params.width || oldHeight != params.height
         params.x = bounds.left; params.y = bounds.top
         view.visibility = if(captureHidden) View.INVISIBLE else View.VISIBLE
         if(view.isAttachedToWindow && changed) runCatching { wm.updateViewLayout(view, params) }
@@ -137,7 +146,7 @@ import javax.inject.Singleton
         updateBounds()
     }
     private fun attach(view: android.view.View, params: WindowManager.LayoutParams, value: Evaluation) {
-        if(guarded(value)) { guards[view] = Guard(value, params); protect(view) }
+        if(guarded(value)) { guards[view] = Guard(value, params); guards.keys.toList().forEach { protect(it) } }
         if(captureHidden) view.visibility = View.INVISIBLE
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> protect(view); updateBounds() }
         wm.addView(view, params); views += view; view.post { updateBounds() }
@@ -224,7 +233,7 @@ import javax.inject.Singleton
         makeDraggable(box, box, params, value.offer.id) { badges[value.offer.id]?.moved = true }
         try {
             attach(box, params, value); badges[value.offer.id] = Badge(value, card, box, params); holdStill()
-        } catch (_: Exception) { radar.stop("No se pudo mostrar el marcador; revisa el permiso del overlay") }
+        } catch (_: Exception) { radar.interrupt("No se pudo mostrar la tarjeta; revisa el permiso de superposición.") }
     }
     private fun renderBadge(box: LinearLayout, value: Evaluation) {
         box.removeAllViews()
@@ -300,7 +309,7 @@ import javax.inject.Singleton
         box.addView(actions)
         title.contentDescription = "Arrastra para mover la tarjeta"
         makeDraggable(box, box, params, value.offer.id) { scope.launch(OwnerScope(positionOwner)) { prefs.savePosition(params.x, params.y,positionOwner) } }
-        try { attach(box, params, value); detail = value; holdStill() } catch (_: Exception) { radar.stop("No se pudo mostrar el overlay; revisa su permiso") }
+        try { attach(box, params, value); detail = value; holdStill() } catch (_: Exception) { radar.interrupt("No se pudo mostrar la tarjeta; revisa el permiso de superposición.") }
     }
     private fun makeDraggable(handle: View, box: View, params: WindowManager.LayoutParams, offerId: String, moved: () -> Unit) {
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var movedEnough = false

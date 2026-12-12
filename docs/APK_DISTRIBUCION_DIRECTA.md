@@ -1,5 +1,22 @@
 # APK para activaciones del administrador
 
+## Versión manual
+
+Cuando se solicite **compilar una versión manual**, se utiliza la variante existente `direct` y se entrega únicamente el **APK firmado**. Conserva las funciones del proyecto; no muestra planes, compras, restauración ni administración de pagos de Google Play. La variante `release` para Play mantiene su comportamiento.
+
+El acceso de la versión manual depende exclusivamente de los días otorgados desde el admin a la cuenta autenticada. No acepta compras Play almacenadas por una instalación anterior ni acceso de desarrollo. Al pulsar Play sin acceso se abre Premium, donde se indica hablar con el distribuidor para comprar o renovar la mensualidad. El recorrido inicial y los avisos de vencimiento también indican ese canal.
+
+Para activar o renovar:
+
+1. El conductor inicia sesión en la app con su cuenta habitual.
+2. En el admin, el operador autorizado busca esa cuenta y registra la venta o concede los días usando el flujo comercial existente y su alcance de permisos.
+3. El conductor abre la app o pulsa **Actualizar acceso de mi cuenta** en Premium. Se consulta `/v1/account/access`; la conexión es necesaria para recibir días nuevos.
+4. Sin conexión se conserva únicamente la vigencia ya verificada, hasta 24 horas y nunca más allá del vencimiento. Si la verificación está pendiente, primero se debe actualizar el acceso; no implica necesariamente que deba pagar otra vez.
+
+No deshabilites `BILLING_ENABLED` en un servidor compartido con la versión de Play: la selección de compras se realiza en cada variante Android. El servidor debe mantener habilitado el módulo de administración comercial (`MARKET_ENABLED=true`).
+
+Compilar con JDK 17 y SDK 36 mediante `:app:testDirectUnitTest :app:assembleDirect :app:lintDirect`; después firmar con `scripts/firmar-apk.ps1`. La contraseña se introduce localmente. Incrementar el código de versión respecto de la app que se actualizará y conservar su certificado. El APK generado no se publica automáticamente.
+
 `direct` es una variante no depurable, con el mismo paquete `com.fadetechs.conviene`, sin Premium de desarrollo ni compras Google Play. Consulta el acceso de la cuenta autenticada en `/v1/account/access`. `release` conserva Google Play Billing para la tienda. No se elimina la verificación de acceso del servidor ni se añade un bypass.
 
 ## Compilar y firmar
@@ -14,7 +31,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\firmar-apk.ps1
 
 El script usa `C:\Users\USER\conviene-release.jks`, alias `conviene-release`, y pide la contraseña localmente con entrada oculta. La pasa por stdin al firmador, sin ponerla en argumentos, variables persistentes, archivos ni logs. El almacén PKCS12 creado con el comando de esta sesión utiliza la misma contraseña para el almacén y la clave. La directiva de ejecución se modifica solo para ese proceso, no para todo Windows.
 
-Resultado según la versión compilada: `app/build/outputs/apk/direct/conviene-1.0.1.apk` para la versión actual. Se verifica con `apksigner` y se muestra el SHA-256. El script no sobrescribe un APK firmado existente. Para comprobar nuevamente sin contraseña:
+Resultado según la versión compilada: `app/build/outputs/apk/direct/conviene-<versionName>.apk`. El nombre `conviene-1.0.1.apk` usado abajo es un ejemplo histórico. Se verifica con `apksigner` y se muestra el SHA-256. El script no sobrescribe un APK firmado existente. Para comprobar nuevamente sin contraseña:
 
 ```powershell
 & "$env:JAVA_HOME/bin/java.exe" -jar "$env:LOCALAPPDATA/Android/Sdk/build-tools/36.0.0/lib/apksigner.jar" verify --verbose --print-certs app/build/outputs/apk/direct/conviene-1.0.1.apk
@@ -24,7 +41,7 @@ Respaldar el keystore, alias y contraseña. Android solo instala una actualizaci
 
 ## Activación real
 
-En el servidor: `MARKET_ENABLED=true`, `BILLING_ENABLED=false` y Clerk Production con el issuer correspondiente, origen del admin autorizado y tu sujeto de producción en `CLERK_ADMIN_SUBJECTS`. El comprador inicia sesión en la app; registrar/conceder días a esa misma identidad en el panel y abrir la app o pulsar «Actualizar acceso de mi cuenta». Verificar vigencia, denegación sin acceso y revocación. Sin conexión el acceso almacenado dura como máximo 24 horas desde su comprobación y nunca más que su vencimiento.
+En el servidor: `MARKET_ENABLED=true`, `BILLING_ENABLED=false` solo si el servidor atiende exclusivamente APK manuales (conservarlo activo si también atiende Google Play), y Clerk Production con el issuer correspondiente, origen del admin autorizado y tu sujeto de producción en `CLERK_ADMIN_SUBJECTS`. El comprador inicia sesión en la app; registrar/conceder días a esa misma identidad en el panel y abrir la app o pulsar «Actualizar acceso de mi cuenta». Verificar vigencia, denegación sin acceso y revocación. Sin conexión el acceso almacenado dura como máximo 24 horas desde su comprobación y nunca más que su vencimiento.
 
 ## Aviso de actualizaciones
 

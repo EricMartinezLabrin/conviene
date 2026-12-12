@@ -10,6 +10,10 @@ import org.junit.AfterClass
 import io.ktor.server.testing.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.*
 
 class CommerceStoreTest {
     companion object {
@@ -26,7 +30,7 @@ class CommerceStoreTest {
             require(url!!.matches(Regex("jdbc:postgresql://(127\\.0\\.0\\.1|localhost):[0-9]+/conviene_test_[a-z0-9_]+")))
             java.sql.DriverManager.getConnection(url,"conviene_test","").use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS market CASCADE") } }
             market = MarketStore(url,"conviene_test","",ContributorIds("isolated-commerce-tests-01234567890123456789")); market.initialize()
-            commerce = CommerceStore(market)
+            commerce = CommerceStore(market,setOf(root.subject))
             commerce.saveStaff(root,StaffMember(mx.subject,"Líder MX","LEADER",Country.MX,root.subject))
             commerce.saveStaff(root,StaffMember(other.subject,"Otro líder MX","LEADER",Country.MX,root.subject))
             commerce.saveStaff(mx,StaffMember(seller.subject,"Vendedor","SELLER",Country.MX,mx.subject))
@@ -38,6 +42,90 @@ class CommerceStoreTest {
         commerce.saveCustomer(who,CustomerInput(UUID.randomUUID().toString(),subject,"Cliente de prueba",country))
     private fun input(customer: Customer, amount: String="100", method: String="CASH", days: Int=30) = SaleInput(UUID.randomUUID().toString(),customer.id,amount,customer.country.currency,method,days)
     private fun report(who: MarketPrincipal) = commerce.report(who,System.currentTimeMillis()-86_400_000L,System.currentTimeMillis()+10000,null,null)
+    private fun inviteInput(kind: String = "CUSTOMER", country: Country = Country.MX) = RegistrationInvitationInput(
+        UUID.randomUUID().toString(), "invite-${UUID.randomUUID()}@example.test", "Persona invitada", country, kind
+    )
+    @Test fun invitationRequiresTrustedReferenceAndVerifiedEmailThenBindsOnlyOnceWithoutFreeDays() {
+        val input = inviteInput(); commerce.prepareInvitation(seller,input)
+        val account = ClerkAccount("user_"+UUID.randomUUID().toString().replace("-",""),"Registro",input.email,123,input.id)
+        commerce.syncAccount(account.copy(invitationId=null))
+        commerce.syncAccount(account.copy(verifiedEmails=emptyList()))
+        commerce.syncAccount(account.copy(email="wrong@example.test",verifiedEmails=listOf("wrong@example.test")))
+        assertTrue(commerce.customers(seller,account.subject).isEmpty())
+        // A lost send response can leave DRAFT even though Clerk delivered the email.
+        commerce.syncAccount(account)
+        val client = commerce.customers(seller,account.subject).single()
+        assertEquals(seller.subject,client.seller); assertEquals(Country.MX,client.country)
+        assertEquals("ACCEPTED",commerce.invitations(seller).single {it.id==input.id}.status)
+        commerce.syncAccount(account)
+        assertEquals(1,commerce.customers(seller,account.subject).size)
+        assertFalse(commerce.entitlement(account.subject).active)
+        commerce.recordSale(seller,this.input(client,"0","GIFT",30))
+        assertTrue(commerce.entitlement(account.subject).active)
+    }
+    @Test fun invitationScopeIdempotencyAndPendingEmailCannotBeStolenByAnotherTeam() {
+        val input=inviteInput(); val first=commerce.prepareInvitation(mx,input)
+        assertEquals(first,commerce.prepareInvitation(mx,input.copy(email=input.email.uppercase())))
+        assertEquals("INVITATION_REQUEST_CONFLICT",assertFailsWith<MarketFailure> {commerce.prepareInvitation(mx,input.copy(name="Otro"))}.code)
+        assertEquals("INVITATION_ALREADY_PENDING",assertFailsWith<MarketFailure> {commerce.prepareInvitation(other,input.copy(id=UUID.randomUUID().toString()))}.code)
+        assertFalse(commerce.invitations(other).any {it.id==input.id})
+        assertFailsWith<MarketFailure> {commerce.invitationInput(other,input.id)}
+        assertFailsWith<MarketFailure> {commerce.prepareInvitation(seller,inviteInput("LEADER"))}
+        assertFailsWith<MarketFailure> {commerce.prepareInvitation(mx,inviteInput("SELLER",Country.CL))}
+        assertFailsWith<MarketFailure> {commerce.prepareInvitation(MarketPrincipal("user_ordinary","driver"),inviteInput())}
+    }
+    @Test fun staffInvitationsAssignCurrentPermittedHierarchyAndDisabledSendersAreBlocked() {
+        val leaderInput=inviteInput("LEADER")
+        commerce.prepareInvitation(root,leaderInput)
+        val leaderSubject="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(leaderSubject,"Líder nuevo",leaderInput.email,123,leaderInput.id))
+        val leader=MarketPrincipal(leaderSubject,"driver")
+        assertEquals("LEADER",commerce.actor(leader).role)
+        val staffInput=inviteInput("SELLER"); commerce.prepareInvitation(leader,staffInput)
+        val staffSubject="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(staffSubject,"Vendedor nuevo",staffInput.email,123,staffInput.id))
+        assertEquals(leaderSubject,commerce.actor(MarketPrincipal(staffSubject,"driver")).parent)
+        val pending=inviteInput(); commerce.prepareInvitation(leader,pending)
+        commerce.saveStaff(root,StaffMember(leaderSubject,leaderInput.name,"LEADER",Country.MX,root.subject,false))
+        val blockedSubject="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(blockedSubject,"No asignar",pending.email,123,pending.id))
+        assertTrue(commerce.customers(root,blockedSubject).isEmpty())
+        assertEquals("BLOCKED",commerce.invitations(root).single {it.id==pending.id}.status)
+    }
+    @Test fun officialInvitationSendsEmailAndRecoversLostResponseWithoutDuplicateDelivery() {
+        val input=inviteInput(); val posts=AtomicInteger(); var remote: JsonObject?=null
+        val provider=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
+        provider.createContext("/v1/invitations") { exchange ->
+            assertEquals("Bearer test-secret",exchange.requestHeaders.getFirst("Authorization"))
+            val body: String; val status: Int
+            if(exchange.requestMethod=="POST") {
+                posts.incrementAndGet()
+                val sent=Json.parseToJsonElement(exchange.requestBody.bufferedReader().readText()).jsonObject
+                assertEquals(true,sent["notify"]!!.jsonPrimitive.boolean)
+                assertEquals(false,sent["ignore_existing"]!!.jsonPrimitive.boolean)
+                assertNull(sent["redirect_url"])
+                assertEquals(setOf(INVITATION_METADATA_KEY),sent["public_metadata"]!!.jsonObject.keys)
+                remote=buildJsonObject {
+                    put("id","inv_test"); put("email_address",input.email); put("status","pending")
+                    put("created_at",System.currentTimeMillis()); put("expires_at",System.currentTimeMillis()+30L*86_400_000)
+                    put("public_metadata",sent["public_metadata"]!!)
+                }
+                // Clerk committed, but the transport failed before the caller could see success.
+                status=503; body="{}"
+            } else { status=200; body=JsonArray(listOfNotNull(remote)).toString() }
+            val bytes=body.toByteArray(); exchange.sendResponseHeaders(status,bytes.size.toLong()); exchange.responseBody.use {it.write(bytes)}
+        }
+        provider.start()
+        try {
+            ClerkDirectory("test-secret",commerce,"http://127.0.0.1:${provider.address.port}/v1").use { directory ->
+                val value=directory.invite(root,input)
+                assertEquals("PENDING",value.status)
+                assertEquals("PENDING",directory.invite(root,input).status)
+                assertEquals(1,posts.get())
+                assertFalse(commerce.entitlement("user_nonexistent").active)
+            }
+        } finally {provider.stop(0)}
+    }
     @Test fun customerSearchMatchesPartialEmailIgnoringCaseAndPreservesScope() {
         val email = "Ana_Email+${UUID.randomUUID()}@example.test"
         val client = commerce.saveCustomer(seller,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Nombre exclusivo",Country.MX,email))

@@ -22,6 +22,10 @@ Use JDK 17 and Android SDK 36. Run the checked-in Gradle wrapper from the reposi
 
 These run JVM checks, build/lint Android, build instrumentation tests, package the server without Android SDK, and start the API, respectively. Server startup requires the environment documented in `docs/PRODUCCION.md` and initializes database tables. Default API port: `8080`. Debug APK: `app/build/outputs/apk/debug/app-debug.apk`. On Unix, use `./gradlew`.
 
+## Manual Android distribution
+
+When the user asks to compile a "version manual", use the existing `direct` build type (`:app:assembleDirect`), not debug or the Play release. It retains app features, disables Google Play purchase sections, and accepts only account days granted from the admin. Renewal directs users to their distributor. Deliver only the signed APK, using the existing release signing identity; never substitute an unsigned/debug APK or an AAB. See `docs/APK_DISTRIBUCION_DIRECTA.md`. Preserve installed data and do not publish or deploy unless requested.
+
 ## Coding Style & Naming Conventions
 
 Follow official Kotlin style with four-space indentation, `PascalCase` types, `camelCase` functions/properties, and matching class filenames. Keep financial arithmetic in `BigDecimal` and business rules in `core`; do not infer missing trip data. Preserve unrelated platform adapters when changing Uber or DiDi. Android Lint is configured; no standalone formatter is configured.

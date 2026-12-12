@@ -44,6 +44,18 @@ import javax.inject.Inject
     val screenReadingConsent = prefs.screenReadingConsent.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val error = MutableStateFlow<String?>(null)
     val editTripId = MutableStateFlow<String?>(null)
+    val reviewRadarRequested = MutableStateFlow(false)
+    fun checkInterruptedRadar() {
+        viewModelScope.launch {
+            try {
+                val owner=prefs.owner.first()
+                if(owner!="legacy" && !radar.active.value && !radar.starting.value) {
+                    RadarStopNotifications(getApplication()).recover(owner)?.let {radar.message.value=it}
+                }
+            } catch(error:CancellationException) {throw error}
+            catch(_:Exception) {android.util.Log.w("ConvieneRadar","No se pudo comprobar la sesión anterior")}
+        }
+    }
     val marketResults=MutableStateFlow<Map<MarketMetric,AnalyticsResult>>(emptyMap())
     val marketMessage=MutableStateFlow("")
     val accessMessage=MutableStateFlow("")
@@ -94,7 +106,7 @@ import javax.inject.Inject
         return viewModelScope.launch(OwnerScope(owner)) {
         try {
             if (paid) require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) {
-                if (BuildConfig.DIRECT_DISTRIBUTION) "Solicita la activación de tu cuenta y pulsa Actualizar acceso de mi cuenta en Premium."
+                if (BuildConfig.DIRECT_DISTRIBUTION) "Habla con tu distribuidor para comprar o renovar tu mensualidad. Después pulsa Actualizar acceso de mi cuenta en Premium."
                 else "Activa una prueba o suscripción y verifica tu acceso"
             }
             require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
@@ -119,6 +131,7 @@ import javax.inject.Inject
             if (!simulation) {
                 require(prefs.screenReadingConsent.first()) { "Antes de iniciar el radar, abre Accesibilidad en Inicio y acepta el aviso de lectura de pantalla" }
                 require(accessibilityEnabled(context)) { "Activa el servicio de accesibilidad de Conviene" }
+                require(radar.accessibilityConnected.value) { "El servicio de accesibilidad no está conectado; desactiva y vuelve a activar Conviene en Accesibilidad" }
             }
             context.startForegroundService(Intent(context, RadarService::class.java)
                 .setAction(if (simulation) RadarService.ACTION_SIMULATE else RadarService.ACTION_START))

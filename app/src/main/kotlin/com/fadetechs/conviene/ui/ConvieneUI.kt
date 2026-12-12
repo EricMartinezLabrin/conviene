@@ -98,6 +98,25 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     LaunchedEffect(requestedTrip, ledger.trips) {
         requestedTrip?.let { id -> ledger.trips.firstOrNull { it.id == id }?.let { edit = Editor("trip", trip = it); vm.editTripId.value = null } }
     }
+    val initialSetup by vm.prefs.initialSetupProgress.collectAsStateWithLifecycle(initialValue=null)
+    val setup=initialSetup
+    if(setup==null) {
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+        return
+    }
+    if(setup.stage!=InitialSetupStage.COMPLETE) {
+        key(setup.owner){FirstRunSetup(vm,config,setup,requestOverlay,requestAccessibility,requestNotifications)}
+        OperationError(vm,error)
+        return
+    }
+    val reviewRadar by vm.reviewRadarRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(reviewRadar) {
+        if(reviewRadar) {
+            premiumSheet=false; migrationSheet=false; edit=null; deletion=null; vm.error.value=null
+            nav.navigate("home"){popUpTo("home"){inclusive=true};launchSingleTop=true}
+            vm.reviewRadarRequested.value=false
+        }
+    }
     Scaffold(
         modifier=if(premiumSheet||migrationSheet||edit!=null)Modifier.clearAndSetSemantics{}else Modifier,
         containerColor=AppColors.canvas,
@@ -119,7 +138,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     ) {padding->
         Box(Modifier.padding(padding)) {
             NavHost(nav,"home") {
-                composable("home") {Home(vm,config,ledger,entitlement,{nav.navigate("settings")},{edit=it},requestOverlay,requestAccessibility,requestNotifications,startCapture)}
+                composable("home") {Home(vm,config,ledger,entitlement,{nav.navigate("settings")},{edit=it},requestOverlay,requestAccessibility,requestNotifications,startCapture,{premiumSheet=true})}
                 composable("history") {History(config,ledger,{edit=it},{id,kind->deletion=id to kind})}
                 composable("market") {MarketAndParking(vm,config,activity,requestLocation)}
                 composable("settings") {SettingsPage(vm,config)}
@@ -127,7 +146,7 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
         }
     }
     if(premiumSheet) ModalBottomSheet(onDismissRequest={premiumSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
-        Box(Modifier.fillMaxHeight(.9f)) {PremiumPage(vm,activity,entitlement)}
+        Box(Modifier.fillMaxHeight(.9f).testTag("premium_sheet")) {PremiumPage(vm,activity,entitlement)}
     }
     if(migrationSheet) ModalBottomSheet(onDismissRequest={migrationSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
         MigrationDetails(vm){migrationSheet=false}
@@ -135,12 +154,16 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     edit?.let { editor -> RecordEditor(editor, config, vm, onDismiss = { edit = null }) }
     deletion?.let { (id, kind) -> AlertDialog(onDismissRequest = { deletion = null }, title = { Text("¿Eliminar registro?") }, text = { Text("Esta acción no se puede deshacer.") },
         confirmButton = { TextButton({ vm.action(false) { vm.repository.delete(id, kind) }; deletion = null }) { Text("Eliminar") } }, dismissButton = { TextButton({ deletion = null }) { Text("Cancelar") } }) }
+    OperationError(vm,error)
+}
+
+@Composable private fun OperationError(vm: AppViewModel, error: String?) {
     error?.let { AlertDialog(onDismissRequest = { vm.error.value = null }, title = { Text("Conviene") }, text = { Text(it) }, confirmButton = { TextButton({ vm.error.value = null }) { Text("Entendido") } }) }
 }
 
 @Composable private fun Home(vm: AppViewModel, config: DriverConfig, ledger: Ledger, entitlement: Entitlement, settings: () -> Unit, edit: (Editor) -> Unit,
-    overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit) {
-    RadarScreen(vm,config,ledger,entitlement,settings,edit,overlay,accessibility,notifications,capture)
+    overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit, premium: () -> Unit) {
+    RadarScreen(vm,config,ledger,entitlement,settings,edit,overlay,accessibility,notifications,capture,premium)
 }
 
 @Composable internal fun EvaluationPanel(value: Evaluation) = Panel {
@@ -451,13 +474,18 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
             Text("Renovar: desactiva y vuelve a activar.", style = MaterialTheme.typography.bodySmall)
         }
         if(entitlement.status=="MANUAL_ACTIVE") {
-            Text("Acceso de tu cuenta activo hasta ${date(entitlement.expiresAt)}")
+            Text("Vigencia confirmada hasta ${date(entitlement.expiresAt)}")
         }
         val accountAccessMessage by vm.accessMessage.collectAsStateWithLifecycle()
         if(!BuildConfig.PLAY_BILLING_ENABLED) {
             OutlinedButton({vm.refreshAccountAccess()}) {Text("Actualizar acceso de mi cuenta")}
             if(accountAccessMessage.isNotBlank()) Text(accountAccessMessage,style=MaterialTheme.typography.bodySmall)
-            Text(when {entitlement.status=="MANUAL_ACTIVE" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";BuildConfig.DEBUG && entitlement.status=="DEVELOPMENT" && entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: Premium de desarrollo activo";BuildConfig.DEBUG->"Estado: activa el acceso de desarrollo";else->"Estado: sin acceso activo. Solicita la activación de tu cuenta."})
+            Text(when {entitlement.permitsAnalysis(System.currentTimeMillis())->"Estado: acceso de tu cuenta activo";BuildConfig.DEBUG->"Estado: activa el acceso de desarrollo";else->"Estado: sin acceso vigente o pendiente de verificar."})
+            if(BuildConfig.DIRECT_DISTRIBUTION) {
+                Text("Para comprar o renovar tu mensualidad, habla con tu distribuidor.")
+                Text("Tu distribuidor cargará los días desde el admin a la misma cuenta con la que inicias sesión. Después pulsa Actualizar acceso de mi cuenta.")
+                Text("Si ya tienes días vigentes, verifica tu conexión y actualiza el acceso antes de solicitar una renovación.", style = MaterialTheme.typography.bodySmall)
+            }
             Text(if(BuildConfig.DEBUG) "Google Play deshabilitado · Sin compras" else "Tu acceso se verifica con el servidor de Conviene.")
             Text("Acceso sin conexión: hasta 24 h desde la última verificación, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
             Text("Estadísticas: activación opcional en Cuenta y estadísticas.")

@@ -14,6 +14,14 @@ export function makeApi(base: string, getToken: TokenProvider) {
       if (detail?.error === 'PLAY_CATALOG_DISABLED') throw new Error('Activa BILLING_ENABLED en el servidor y configura las credenciales de Google Play.');
       if (detail?.error === 'PLAY_CATALOG_UNAVAILABLE') throw new Error('Google Play no permitió consultar o modificar el catálogo. Revisa el producto y los permisos de la cuenta de servicio; actualiza el catálogo antes de reintentar.');
       const directoryMessages: Record<string,string> = {
+        CLERK_INVITATIONS_DISABLED: 'Configura CLERK_SECRET_KEY en el servidor para habilitar las invitaciones de registro.',
+        CLERK_DIRECTORY_UNAVAILABLE: 'No se pudo confirmar el envío con Clerk. Reintenta desde el formulario o desde Invitaciones de registro; se conserva la misma solicitud para evitar duplicados.',
+        CLERK_INVITATION_RATE_LIMIT: 'Clerk alcanzó el límite de invitaciones. Espera antes de reintentar el envío.',
+        CLERK_INVITATION_CONFLICT: 'Clerk ya tiene una cuenta o invitación para este correo, o no permite invitarlo. Si ya se registró, búscalo en las cuentas existentes; si recibió una invitación, debe usar ese correo.',
+        INVITATION_ALREADY_PENDING: 'Ya existe una invitación pendiente para ese correo. Revisa Invitaciones de registro o consulta al superadmin.',
+        INVITATION_ACCOUNT_EXISTS: 'Este correo ya tiene una cuenta registrada. Búscala en los registros existentes para asignarla sin crear otra cuenta.',
+        INVITATION_REQUEST_CONFLICT: 'Esta solicitud ya se guardó con otros datos. Actualiza las invitaciones antes de volver a intentarlo.',
+        INVITATION_NOT_FOUND: 'La invitación no está disponible para esta cuenta. Solo quien la envió puede reintentar el envío.',
         ACCOUNT_ALREADY_ASSIGNED: 'Esta cuenta ya pertenece a una cartera. Actualiza el listado para consultar su asignación.',
         COUNTRY_CONFIRMATION_REQUIRED: 'El usuario debe confirmar su país desde la app antes de asignar su cuenta.',
         ACCOUNT_NOT_FOUND: 'La cuenta ya no está disponible. Actualiza los registros.',

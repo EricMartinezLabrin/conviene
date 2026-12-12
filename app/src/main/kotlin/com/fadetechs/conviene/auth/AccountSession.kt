@@ -59,8 +59,12 @@ import javax.inject.Singleton
             }
         }
     }
-    fun stopReaders() {
-        radar.stop("Sesión cerrada o cambiada; inicia sesión para usar el radar")
+    fun stopReaders(unexpected: Boolean = false) {
+        if(unexpected) radar.interrupt("Tu sesión dejó de ser válida; inicia sesión para reactivar el radar.")
+        else {
+            RadarStopNotifications(context).forget()
+            radar.stop("Sesión cerrada o cambiada; inicia sesión para usar el radar")
+        }
         context.stopService(android.content.Intent(context,RadarService::class.java))
         context.stopService(android.content.Intent(context,CaptureService::class.java))
         androidx.work.WorkManager.getInstance(context).cancelUniqueWork("market-sync")
@@ -69,7 +73,7 @@ import javax.inject.Singleton
     suspend fun invalidate(expectedOwner:String?=null) {
         val owner=expectedOwner ?: prefs.owner.first()
         if(prefs.owner.first()!=owner)return
-        stopReaders(); db.marketQueue().clear(owner); prefs.clearIdentity(owner)
+        stopReaders(unexpected=true); db.marketQueue().clear(owner); prefs.clearIdentity(owner)
     }
     suspend fun signOut() {
         stopReaders(); val owner=prefs.owner.first()

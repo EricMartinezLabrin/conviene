@@ -36,13 +36,14 @@ import kotlin.coroutines.resume
     private fun focusedRoot() = focusedWindow()?.root ?: rootInActiveWindow
     override fun onServiceConnected() {
         super.onServiceConnected()
+        radar.accessibilityConnected.value = true
         offerNotifications.acceptanceHandler = acceptFromNotification
         scope.launch {
             preferences.screenReadingConsent.catch { emit(false) }.collect { accepted ->
                 hasScreenReadingConsent = accepted
                 if (!accepted) {
                     debounce?.cancel()
-                    if (radar.active.value) radar.stop("Acepta el aviso de lectura desde Accesibilidad en Inicio")
+                    if (radar.active.value) radar.interrupt("Se retiró el consentimiento; revisa el aviso de lectura de pantalla.")
                 }
             }
         }
@@ -245,5 +246,17 @@ import kotlin.coroutines.resume
         // Interrupting accessibility feedback does not necessarily disconnect the service.
         if(radar.active.value) radar.ocrStatus.value = "Lectura interrumpida temporalmente; esperando la siguiente pantalla"
     }
-    override fun onDestroy() { if(offerNotifications.acceptanceHandler === acceptFromNotification) offerNotifications.acceptanceHandler = null; scope.cancel(); radar.nativeCaptureAvailable.value = false; if(radar.active.value) radar.stop("Accesibilidad desconectada; vuelve a conceder el permiso"); super.onDestroy() }
+    private fun disconnected() {
+        captureLoop?.cancel()
+        debounce?.cancel()
+        radar.accessibilityConnected.value = false
+        radar.nativeCaptureAvailable.value = false
+        if(offerNotifications.acceptanceHandler === acceptFromNotification) offerNotifications.acceptanceHandler = null
+        if(radar.active.value) radar.interrupt("El servicio de accesibilidad se desconectó. Revisa o reinicia el permiso.")
+    }
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        disconnected()
+        return super.onUnbind(intent)
+    }
+    override fun onDestroy() { disconnected(); scope.cancel(); super.onDestroy() }
 }

@@ -23,6 +23,8 @@ La pertenencia comercial y las ventas se guardan al registrarlas. Los líderes p
 
 ## Registro automático de cuentas
 
+Para dar de alta personas nuevas se utilizan **Invitar cliente** e **Invitar miembro**, mediante invitaciones oficiales de Clerk. No se solicita el User ID ni una contraseña. Las invitaciones pendientes se convierten en clientes o miembros al completar el registro con un correo verificado y conservan el alcance autorizado del remitente. Ver [REGISTRO_POR_INVITACION.md](REGISTRO_POR_INVITACION.md) para el flujo, la configuración y los reintentos. La API anterior de vinculación de cuentas existentes sigue disponible para compatibilidad; no envía invitaciones.
+
 El servidor importa nombre y correo principal verificado de las cuentas de Clerk cada 60 segundos, incluyendo las anteriores al despliegue. Configurar `CLERK_SECRET_KEY` únicamente en el servidor, de la misma instancia Production que `CLERK_ISSUER`. Nunca ponerla en Vite, Astro ni Android. Sin esa clave el panel muestra una advertencia; la autenticación JWT y las ventas existentes siguen funcionando.
 
 En **Clientes y cuentas → Cuentas registradas sin asignar**:

@@ -4,6 +4,20 @@ import com.fadetechs.conviene.core.Entitlement
 import kotlin.test.*
 
 class AccessPolicyTest {
+    @Test fun manualDistributionIgnoresCachedPlayAndDevelopmentAccess() {
+        val now = 1_000_000L
+        val play = Entitlement(true, now + 30 * DEVELOPMENT_ACCESS_MS, now, "SUBSCRIPTION_STATE_ACTIVE")
+        val manual = Entitlement(true, now + 7 * DEVELOPMENT_ACCESS_MS, now, "MANUAL_ACTIVE")
+        assertEquals(manual, verifiedAccess(play, manual, now, directDistribution = true))
+        val inactive = Entitlement(status = "MANUAL_INACTIVE")
+        assertFalse(effectiveEntitlement(verifiedAccess(play, inactive, now, true), now + DEVELOPMENT_ACCESS_MS, now, false).permitsAnalysis(now))
+        // Expiry and the existing 24-hour offline limit apply even if Play still has a grant.
+        assertFalse(verifiedAccess(play, manual, now + DEVELOPMENT_ACCESS_MS, true).permitsAnalysis(now + DEVELOPMENT_ACCESS_MS))
+        val expired = manual.copy(expiresAt = now)
+        assertFalse(verifiedAccess(play, expired, now, true).permitsAnalysis(now))
+        // Returning to the Play build preserves the original purchase cache.
+        assertEquals(play, verifiedAccess(play, inactive, now))
+    }
     @Test fun serverGrantedAccessWorksInReleaseAndSurvivesInactivePlay() {
         val now = 1_000_000L
         val manual = Entitlement(true,now+7*86_400_000L,now,"MANUAL_ACTIVE")

@@ -38,6 +38,8 @@ import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.Ledger
 import com.fadetechs.conviene.service.accessibilityEnabled
+import com.fadetechs.conviene.service.accessibilityHealth
+import com.fadetechs.conviene.service.AccessibilityHealth
 import com.fadetechs.conviene.service.label
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -104,7 +106,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun RadarScreen(vm: AppViewModel, config: DriverConfig, ledger: Ledger, entitlement: Entitlement, settings: () -> Unit, edit: (Editor) -> Unit,
-    overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit) {
+    overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit, capture: () -> Unit, premium: () -> Unit) {
     // The radar belongs to the foreground service, not to a navigation transition.
     // A visible destination can retain an inactive back-stack lifecycle after navigation.
     val radarLifecycle = LocalActivity.current as? LifecycleOwner ?: LocalLifecycleOwner.current
@@ -116,6 +118,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val nativeCapture by vm.radar.nativeCaptureAvailable.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val ocrStatus by vm.radar.ocrStatus.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val consent by vm.screenReadingConsent.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val accessibilityConnected by vm.radar.accessibilityConnected.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val offerSounds by vm.prefs.offerSounds.collectAsStateWithLifecycle(initialValue=true,lifecycleOwner=radarLifecycle)
     val offerCarAlerts by vm.prefs.offerCarAlerts.collectAsStateWithLifecycle(initialValue=false,lifecycleOwner=radarLifecycle)
     val context=LocalContext.current
@@ -123,11 +126,24 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     var contributionSheet by rememberSaveable {mutableStateOf(false)}
     val contribution by vm.prefs.marketConsent.collectAsStateWithLifecycle(initialValue=ContributionConsent(false,null),lifecycleOwner=radarLifecycle)
     var permissionRevision by remember {mutableIntStateOf(0)}
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME,lifecycleOwner=radarLifecycle){permissionRevision++}
+    var accessibilityCheckedAt by remember {mutableLongStateOf(android.os.SystemClock.elapsedRealtime())}
+    var accessibilityNow by remember {mutableLongStateOf(android.os.SystemClock.elapsedRealtime())}
+    var accessibilityPrompt by rememberSaveable {mutableStateOf(false)}
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME,lifecycleOwner=radarLifecycle){
+        permissionRevision++
+        accessibilityCheckedAt=android.os.SystemClock.elapsedRealtime()
+        accessibilityNow=accessibilityCheckedAt
+    }
     var now by remember {mutableLongStateOf(System.currentTimeMillis())}
-    LaunchedEffect(Unit){while(true){delay(1000);now=System.currentTimeMillis()}}
+    LaunchedEffect(Unit){while(true){delay(1000);now=System.currentTimeMillis();accessibilityNow=android.os.SystemClock.elapsedRealtime()}}
     val overlayAllowed=remember(permissionRevision,permissionSheet){Settings.canDrawOverlays(context)}
-    val readingAllowed=consent&&accessibilityEnabled(context)
+    val batteryOptimized=remember(permissionRevision,permissionSheet){batteryOptimizationEnabled(context)}
+    val batterySettings: () -> Unit = {
+        if(!openBatteryOptimizationSettings(context)) vm.error.value = "No se pudieron abrir los ajustes. Abre Ajustes de Android → Aplicaciones → Conviene → Batería y revisa la optimización."
+    }
+    val readingHealth=accessibilityHealth(accessibilityEnabled(context),accessibilityConnected,accessibilityNow,accessibilityCheckedAt)
+    val readingAllowed=consent&&readingHealth==AccessibilityHealth.READY
+    LaunchedEffect(readingHealth,consent){if(readingAllowed)accessibilityPrompt=false}
     val noticesAllowed=android.os.Build.VERSION.SDK_INT<33 || ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
     val today=localDay(now)
     val trips=ledger.trips.filter {it.evaluation.offer.country==config.country&&localDay(it.finishedAt?:it.evaluation.offer.timestamp)==today}
@@ -148,7 +164,14 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                     }
                     Text(when {starting->"Comprobando permisos y acceso";active->"Analizando ofertas visibles";message!="Detector detenido"->message;!entitlement.permitsAnalysis(System.currentTimeMillis())->"Acceso pendiente · abre Premium";else->"Listo para tu próxima oferta"},style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
-                FilledIconButton({if(active)vm.stopRadar()else vm.startRadar()},enabled=config.configured && !starting,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
+                FilledIconButton({
+                    when {
+                        active -> vm.stopRadar()
+                        !entitlement.permitsAnalysis(System.currentTimeMillis()) -> premium()
+                        !readingAllowed -> accessibilityPrompt=true
+                        else -> vm.startRadar()
+                    }
+                },enabled=config.configured && !starting,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
                     if(starting) CircularProgressIndicator(Modifier.size(28.dp),strokeWidth=2.dp)
                     else Icon(if(active)Icons.Default.Stop else Icons.Default.PlayArrow,if(active)"Detener radar" else "Iniciar radar",Modifier.size(34.dp))
                 }
@@ -159,6 +182,10 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 StatePill("${if(noticesAllowed)"✓" else "!"} Avisos",if(noticesAllowed)AppColors.green else AppColors.orange)
                 TextButton({permissionSheet=true},Modifier.testTag("permissions_entry")){Text("Permisos")}
             }
+            if(!noticesAllowed) Text("Permite las notificaciones para recibir un aviso si el radar se detiene.",style=MaterialTheme.typography.bodySmall,color=AppColors.orange)
+            if(readingHealth==AccessibilityHealth.DISABLED || readingHealth==AccessibilityHealth.RESTART_REQUIRED)
+                AccessibilityAdvice(readingHealth,accessibility)
+            if(batteryOptimized) BatteryOptimizationAdvice(true,batterySettings)
             ActionButton({vm.startRadar(true)},Modifier.fillMaxWidth(),config.configured && !starting){Text("Probar tarjeta flotante (Simular oferta)")}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
@@ -227,8 +254,12 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
             StatePill("Procesamiento local",AppColors.blue)
             Text("Imágenes no guardadas ni enviadas.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             ActionButton(overlay,Modifier.fillMaxWidth()){Text("Overlay: ${if(overlayAllowed)"concedido" else "pendiente"}")}
-            ActionButton(accessibility,Modifier.fillMaxWidth()){Text("Accesibilidad: ${if(accessibilityEnabled(context))"concedida" else "pendiente"}")}
+            ActionButton(accessibility,Modifier.fillMaxWidth()){Text("Accesibilidad: ${when(readingHealth){AccessibilityHealth.DISABLED->"desactivada";AccessibilityHealth.CONNECTING->"conectando";AccessibilityHealth.READY->"conectada";AccessibilityHealth.RESTART_REQUIRED->"reiniciar servicio"}}")}
+            if(readingHealth==AccessibilityHealth.DISABLED || readingHealth==AccessibilityHealth.RESTART_REQUIRED)
+                AccessibilityAdvice(readingHealth,accessibility)
             ActionButton(notifications,Modifier.fillMaxWidth()){Text("Permitir notificaciones")}
+            BatteryOptimizationAdvice(batteryOptimized,batterySettings)
+            Text("Algunos fabricantes también tienen ajustes de inicio automático o suspensión de apps. Si la accesibilidad se desactiva, revisa esos ajustes y vuelve a habilitarla en Accesibilidad.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             ActionButton(capture,Modifier.fillMaxWidth(),active&&!capturing){Text(if(capturing)"OCR activo" else "Autorizar sesión OCR")}
             Text("Lectura: $ocrStatus",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             Text(if(nativeCapture)"Captura por accesibilidad habilitada" else "Alternativa: sesión OCR manual",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
@@ -244,6 +275,8 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
             PrivacyPolicyLink(vm)
         }
     }
+    if(accessibilityPrompt) AccessibilityRecoveryDialog(readingHealth,
+        settings={accessibilityPrompt=false;accessibility()},dismiss={accessibilityPrompt=false})
     if(contributionSheet) ModalBottomSheet(onDismissRequest={contributionSheet=false},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=AppColors.panel) {
         Box(Modifier.fillMaxHeight(.9f)) {
             AccountSettings(vm,statisticsOnly=true,onBack={contributionSheet=false;permissionSheet=true})

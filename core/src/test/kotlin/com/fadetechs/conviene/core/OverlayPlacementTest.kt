@@ -23,6 +23,18 @@ class OverlayPlacementTest {
         }
     }
 
+    @Test fun fullOfferCanBeCoveredWhileRejectControlsStayClear() {
+        val card = screen
+        val reject = ScreenBounds(0, 680, 400, 780)
+        val close = ScreenBounds(320, 24, 400, 96)
+        val preferred = ScreenBounds(40, 200, 340, 440)
+        val placed = assertNotNull(safeOverlayBounds(screen, 300, 240, preferred, listOf(close, reject), 24))
+        assertTrue(placed.intersects(card))
+        assertEquals(preferred, placed)
+        assertFalse(placed.intersects(reject))
+        assertFalse(placed.intersects(close))
+    }
+
     @Test fun fullCardCanFailWhileMinimalVerdictFitsAndNeitherMayOverlapAnOffer() {
         val card = ScreenBounds(0, 180, 400, 800)
         val preferred = ScreenBounds(0, 200, 300, 440)

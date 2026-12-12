@@ -3,6 +3,7 @@ package com.fadetechs.conviene.server
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -11,11 +12,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class ClerkAccount(val subject: String, val name: String, val email: String, val createdAt: Long)
+internal data class ClerkAccount(val subject: String, val name: String, val email: String, val createdAt: Long,
+    val invitationId: String? = null, val verifiedEmails: List<String> = listOf(email))
 @Serializable data class DirectorySyncStatus(val configured: Boolean, val running: Boolean = false, val lastSuccess: Long? = null, val error: String? = null)
 
-/** Read-only Clerk access. Credentials and provider response bodies never enter logs or HTTP errors. */
-class ClerkDirectory(private val secret: String, private val commerce: CommerceStore) : AutoCloseable {
+/** Clerk directory and official invitations. Credentials, invitation URLs and provider bodies never enter logs or HTTP errors. */
+class ClerkDirectory(private val secret: String, private val commerce: CommerceStore,
+    private val baseUrl: String = "https://api.clerk.com/v1") : AutoCloseable {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
     private val executor = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "clerk-directory").apply { isDaemon = true } }
     private val running = AtomicBoolean(false)
@@ -23,16 +26,52 @@ class ClerkDirectory(private val secret: String, private val commerce: CommerceS
     @Volatile private var error: String? = null
     fun status() = DirectorySyncStatus(true, running.get(), lastSuccess, error)
     fun start() { executor.scheduleWithFixedDelay({ sync() }, 0, 60, TimeUnit.SECONDS) }
+    private fun request(path: String, body: JsonObject? = null): JsonElement {
+        try {
+            val builder = HttpRequest.newBuilder(URI(baseUrl + path)).timeout(Duration.ofSeconds(20))
+                .header("Authorization", "Bearer $secret")
+            if(body == null) builder.GET() else builder.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+            val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+            if(response.statusCode() == 429) throw MarketFailure(429,"CLERK_INVITATION_RATE_LIMIT")
+            if(response.statusCode() in setOf(400,409,422)) throw MarketFailure(409,"CLERK_INVITATION_CONFLICT")
+            if(response.statusCode() !in 200..299) throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE")
+            return Json.parseToJsonElement(response.body())
+        } catch(e: MarketFailure) { throw e }
+        catch(e: InterruptedException) { Thread.currentThread().interrupt(); throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE") }
+        catch(_: Exception) { throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE") }
+    }
+    private fun findInvitation(value: RegistrationInvitation): JsonObject? {
+        val response = request("/invitations?email_address=${URLEncoder.encode(value.email, Charsets.UTF_8)}&limit=100")
+        val page = if(response is JsonArray) response else response.jsonObject["data"]!!.jsonArray
+        return page.map { it.jsonObject }.firstOrNull {
+            it["email_address"]?.jsonPrimitive?.content?.equals(value.email,ignoreCase=true) == true &&
+                it["public_metadata"]?.jsonObject?.get(INVITATION_METADATA_KEY)?.jsonPrimitive?.contentOrNull == value.id
+        }
+    }
+    fun invite(principal: MarketPrincipal, input: RegistrationInvitationInput): RegistrationInvitation {
+        val value = commerce.prepareInvitation(principal,input)
+        if(value.status != "DRAFT") return value
+        val body = buildJsonObject {
+            put("email_address",value.email); put("notify",true); put("ignore_existing",false); put("expires_in_days",30)
+            // This opaque reference is safe to expose. Roles, country and ownership stay exclusively in PostgreSQL.
+            put("public_metadata",buildJsonObject { put(INVITATION_METADATA_KEY,value.id) })
+            // No redirect_url: Clerk Hosted Pages handles the invitation ticket and complete sign-up flow.
+        }
+        val invitation = findInvitation(value) ?: try { request("/invitations",body).jsonObject }
+            catch(e: MarketFailure) { findInvitation(value) ?: throw e }
+        if(invitation["status"]?.jsonPrimitive?.contentOrNull !in setOf("pending","accepted")) throw MarketFailure(409,"CLERK_INVITATION_CONFLICT")
+        val providerId = invitation["id"]!!.jsonPrimitive.content
+        val expiresAt = invitation["expires_at"]?.jsonPrimitive?.longOrNull
+            ?: invitation["created_at"]!!.jsonPrimitive.long + 30L * 86_400_000
+        commerce.invitationSent(value.id,providerId,expiresAt)
+        return value.copy(status="PENDING",expiresAt=expiresAt)
+    }
     fun sync() {
         if (!running.compareAndSet(false, true)) return
         try {
             var offset = 0
             do {
-                val request = HttpRequest.newBuilder(URI("https://api.clerk.com/v1/users?limit=100&offset=$offset&order_by=%2Bcreated_at"))
-                    .timeout(Duration.ofSeconds(20)).header("Authorization", "Bearer $secret").GET().build()
-                val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-                if (response.statusCode() != 200) throw MarketFailure(503, "CLERK_DIRECTORY_UNAVAILABLE")
-                val page = Json.parseToJsonElement(response.body()).jsonArray
+                val page = request("/users?limit=100&offset=$offset&order_by=%2Bcreated_at").jsonArray
                 page.forEach { commerce.syncAccount(parseClerkAccount(it.jsonObject)) }
                 offset += page.size
             } while (page.size == 100 && !Thread.currentThread().isInterrupted)
@@ -53,5 +92,9 @@ internal fun parseClerkAccount(user: JsonObject): ClerkAccount {
         ?.get("email_address")?.jsonPrimitive?.contentOrNull.orEmpty()
     val name = listOf(value("first_name"), value("last_name")).filter { it.isNotBlank() }.joinToString(" ")
         .ifBlank { value("username").ifBlank { email.substringBefore('@').ifBlank { "Cuenta de Conviene" } } }
-    return ClerkAccount(subject, name.take(120), email.take(254), user["created_at"]!!.jsonPrimitive.long)
+    val invitationId = (user["public_metadata"] as? JsonObject)?.get(INVITATION_METADATA_KEY)?.jsonPrimitive?.contentOrNull
+    val verifiedEmails = user["email_addresses"]?.jsonArray.orEmpty().map { it.jsonObject }
+        .filter { it["verification"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull == "verified" }
+        .mapNotNull { it["email_address"]?.jsonPrimitive?.contentOrNull }
+    return ClerkAccount(subject, name.take(120), email.take(254), user["created_at"]!!.jsonPrimitive.long, invitationId, verifiedEmails)
 }

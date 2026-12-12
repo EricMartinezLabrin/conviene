@@ -43,11 +43,16 @@ class OfferActionTicketTest {
         val text=offerNotificationText(value)
         assertTrue(text.contains("100.00 MXN"));assertTrue(text.contains("10.00/km"));assertTrue(text.contains("300.00/h"))
         assertTrue(text.contains("10.0 km"))
-        assertFalse(text.contains("min"))
-        assertEquals(3, text.count { it == '·' })
+        assertTrue(text.contains("Tiempo total: 20 min"))
+        assertEquals(4, text.count { it == '·' })
         val inDrive=value.copy(offer=value.offer.copy(platform=Platform.INDRIVE,pickupMinutes=null,tripMinutes=null))
         assertTrue(offerNotificationText(inDrive).contains("Sin datos/h"))
         assertFalse(offerNotificationText(inDrive).contains("300.00/h"))
+        assertTrue(offerNotificationText(inDrive).contains("Tiempo total: Sin datos"))
+        for (offer in listOf(value.offer.copy(pickupMinutes = null), value.offer.copy(tripMinutes = null),
+            value.offer.copy(tripMinutes = Double.NaN))) {
+            assertTrue(offerNotificationText(value.copy(offer = offer)).contains("Tiempo total: Sin datos"))
+        }
     }
     @Test fun liveMatchingSelectsTheRequestedCardAndRejectsIdenticalAmbiguousCards() {
         val value=evaluation();val ticket=OfferActionTicket(value,"owner",1000)

@@ -5,6 +5,7 @@ import android.content.*
 import android.os.*
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.MainActivity
 import com.fadetechs.conviene.R
 import com.fadetechs.conviene.core.*
@@ -27,6 +28,9 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
     val foregroundPackage = MutableStateFlow<String?>(null)
     val capturing = MutableStateFlow(false)
     val nativeCaptureAvailable = MutableStateFlow(false)
+    val accessibilityConnected = MutableStateFlow(false)
+    // The owning foreground service receives stops synchronously, before its coroutine scope is destroyed.
+    internal var stopObserver: ((String, Boolean) -> Unit)? = null
     val ocrStatus = MutableStateFlow("OCR sin iniciar")
     internal val notificationTitle = combine(active, starting, evaluations) { enabled, pending, values ->
         when {
@@ -179,10 +183,13 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
     }
     fun clearVisibleOffers() { screenChanged(); evaluations.value = emptyList() }
     fun clear() { screenChanged(); evaluations.value = emptyList(); tracker.clear(); acceptanceTracker.clear(); dismissed.clear() }
-    fun stop(reason: String = "Detector detenido") {
+    fun interrupt(reason: String) = stop(reason, unexpected=true)
+    fun stop(reason: String = "Detector detenido", unexpected: Boolean = false) {
+        val notify=unexpected&&active.value
         // Publish the reason before observers react to the stopped state and destroy the service.
         message.value = reason; active.value = false; starting.value = false; clear(); foregroundPackage.value = null
         android.util.Log.i("ConvieneRadar", "Radar detenido: $reason")
+        stopObserver?.invoke(reason,notify)
     }
 }
 
@@ -206,8 +213,11 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     private var startJob: Job? = null
     private var observing = false
     private var latestStartId = 0
+    private val interruptions by lazy {RadarStopNotifications(this)}
+    private val stopped: (String, Boolean) -> Unit = {reason,unexpected->interruptions.stopped(reason,unexpected)}
     override fun onCreate() {
         super.onCreate()
+        radar.stopObserver=stopped
         // Android requires foreground promotion immediately, before async validation completes.
         startForeground(NOTIFICATION_ID, notification(this, "radar", "Conviene: iniciando", RadarService::class.java))
     }
@@ -237,15 +247,17 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
             while (isActive) {
                 val entitlement = prefs.entitlement.first()
                 if (radar.active.value && !prefs.screenReadingConsent.first()) {
-                    radar.stop("Acepta el aviso de lectura desde Accesibilidad en Inicio"); break
+                    radar.interrupt("Se retiró el consentimiento; revisa el aviso de lectura de pantalla."); break
                 }
                 if (radar.active.value && !entitlement.permitsAnalysis(System.currentTimeMillis())) {
-                    radar.stop("Conecta para verificar tu suscripción"); break
+                    radar.interrupt(if(BuildConfig.DIRECT_DISTRIBUTION)
+                        "Tu acceso venció o necesita verificarse. Actualiza tu acceso; para renovar, habla con tu distribuidor."
+                    else "Tu acceso Premium venció o necesita verificarse."); break
                 }
                 if(radar.active.value && !accessibilityEnabled(this@RadarService)) {
-                    radar.stop("Accesibilidad desactivada; vuelve a conceder el permiso"); break
+                    radar.interrupt("Se desactivó el servicio de accesibilidad."); break
                 }
-                if (!Settings.canDrawOverlays(this@RadarService)) { radar.stop("Falta permiso para mostrar la tarjeta"); break }
+                if (!Settings.canDrawOverlays(this@RadarService)) { radar.interrupt("Se retiró el permiso para mostrar la tarjeta flotante."); break }
                 radar.expireOffers()
                 delay(1000)
             }
@@ -277,6 +289,18 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
+        if(intent==null) {
+            radar.starting.value=true
+            startJob=scope.launch {
+                try {
+                    val reason=interruptions.recover(prefs.owner.first(),serviceRestart=true)
+                    radar.stop(reason ?: "Detector detenido")
+                } catch(error: CancellationException) {throw error}
+                catch(_:Exception) {radar.stop("No se pudo recuperar la sesión anterior; revisa el radar e inícialo de nuevo")}
+                finishSession()
+            }
+            return START_NOT_STICKY
+        }
         when(intent?.action) {
             ACTION_START, ACTION_SIMULATE -> {
                 radar.starting.value = true
@@ -290,8 +314,10 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                             require(prefs.screenReadingConsent.first()) { "Acepta el aviso de lectura desde Accesibilidad en Inicio" }
                             require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) { "Activa o verifica tu acceso Premium" }
                             require(accessibilityEnabled(this@RadarService)) { "Accesibilidad desactivada; vuelve a conceder el permiso" }
+                            require(radar.accessibilityConnected.value) { "Accesibilidad sin conexión; desactiva y vuelve a activar el servicio de Conviene" }
                             radar.clear()
                             radar.message.value = "Detector activo · compatibilidad de plataformas pendiente de pruebas reales"
+                            interruptions.started(prefs.owner.first())
                             radar.active.value = true
                         } else {
                             if(!radar.active.value) radar.message.value = "Simulación; no se registra en finanzas"
@@ -301,14 +327,15 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
                         observeSession()
                     } catch(e: CancellationException) { throw e }
                     catch(e: Exception) {
-                        radar.stop(e.message ?: "No se pudo iniciar el detector")
+                        radar.interrupt(e.message ?: "No se pudo iniciar el detector")
                         finishSession()
                     }
                 }
             }
             else -> { startJob?.cancel(); radar.stop(); finishSession() }
         }
-        return START_NOT_STICKY
+        // Android may restart the service after process death only to report the interruption, never to resume analysis.
+        return if(intent.action==ACTION_START || radar.active.value) START_STICKY else START_NOT_STICKY
     }
     private fun finishSession() {
         if(stopSelfResult(latestStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
@@ -317,7 +344,8 @@ fun notification(context: Context, channel: String, title: String, stopClass: Cl
         offerNotifications.clear()
         sounds.stop()
         val reason = if(radar.active.value || radar.starting.value) "El servicio del detector se detuvo; vuelve a iniciarlo" else radar.message.value
-        radar.stop(reason)
+        radar.interrupt(reason)
+        if(radar.stopObserver === stopped) radar.stopObserver=null
         stopForeground(STOP_FOREGROUND_REMOVE)
         overlay.hide(); stopService(Intent(this, CaptureService::class.java)); scope.cancel(); super.onDestroy()
     }

@@ -122,7 +122,7 @@ fun main() {
     val store = if(billingEnabled) PurchaseStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD")).also {it.initialize()} else null
     val market = ids?.let {MarketStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD"),it).also { db->db.initialize() }}
     val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
-    val commerce=market?.let(::CommerceStore)
+    val commerce=market?.let { CommerceStore(it, envSet("CLERK_ADMIN_SUBJECTS")) }
     val directory=commerce?.let { db -> directoryKey?.let { key ->
         ClerkDirectory(key,db).also { it.start() }
     } }

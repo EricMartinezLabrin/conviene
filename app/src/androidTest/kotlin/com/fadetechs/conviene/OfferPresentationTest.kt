@@ -86,7 +86,8 @@ class OfferPresentationTest {
             assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", CarAppExtender(notification).contentTitle.toString())
             val text = CarAppExtender(notification).contentText.toString()
             assertTrue(text.contains("100.00 MXN") && text.contains("10.00/km") && text.contains("300.00/h") && text.contains("10.0 km"))
-            assertFalse(text.contains("min") || text.contains("responde", ignoreCase = true))
+            assertTrue(text.contains("Tiempo total: 20 min"))
+            assertFalse(text.contains("responde", ignoreCase = true))
             val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)!!
             assertEquals(text, style.messages.single().text.toString())
             assertTrue(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
@@ -100,7 +101,42 @@ class OfferPresentationTest {
         } finally { compose.runOnUiThread { notifications.clear() } }
     }
 
-    @Test fun lowVerdictShrinksOutsideOfferAndRejectAndHidesWhenGeometryIsUnknownOrStale() {
+    @Test fun uncertainGeometryKeepsEveryColorVisibleAndLetsTouchesReachTheUnderlyingApp() {
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        lateinit var vm: AppViewModel
+        compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
+        val prefs = Preferences(context)
+        runBlocking { prefs.bindAccount("presentation-fixture", false) }
+        val overlay = OverlayController(context, prefs, vm.radar, vm.repository)
+        val device = UiDevice.getInstance(instrumentation)
+        val metrics = realScreenMetrics(context)
+        val card = ScreenBounds(0, 0, metrics.widthPixels, metrics.heightPixels)
+        val rejected = java.util.concurrent.atomic.AtomicBoolean(false)
+        compose.runOnUiThread {
+            compose.activity.setContentView(android.widget.Button(compose.activity).apply {
+                text = "Rechazar debajo de la tarjeta"
+                setOnClickListener { rejected.set(true) }
+            })
+        }
+        try {
+            for (level in Level.entries) {
+                runBlocking { withContext(Dispatchers.Main) {
+                    vm.radar.overlaySafety.value = null
+                    overlay.show(listOf(ScreenEvaluation(evaluation().copy(level = level), card)))
+                } }
+                // Non-touchable windows are omitted from UI Automator's accessibility tree.
+                compose.waitUntil(5_000) { vm.radar.overlayBounds.value.isNotEmpty() }
+                val bounds = vm.radar.overlayBounds.value.single()
+                device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "touch-through-$level.png"))
+                rejected.set(false)
+                device.click(bounds.left + bounds.width / 2, bounds.centerY)
+                device.waitForIdle()
+                assertTrue("$level must not consume a tap intended for the underlying reject button", rejected.get())
+            }
+        } finally { compose.runOnUiThread { overlay.hide(); vm.radar.overlaySafety.value = null } }
+    }
+
+    @Test fun everyVerdictCanCoverOfferButProtectsRejectAndStaysVisibleWithoutFreshGeometry() {
         shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
         lateinit var vm: AppViewModel
         compose.runOnUiThread { vm = ViewModelProvider(compose.activity)[AppViewModel::class.java] }
@@ -138,37 +174,40 @@ class OfferPresentationTest {
             show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
             assertTrue(device.wait(Until.hasObject(selector), 5_000))
             val bounds = device.findObject(selector).visibleBounds
-            assertTrue("Minimal verdict stays above the offer", bounds.bottom <= card.top - dp(24))
+            assertTrue("Full colored card may cover the offer", bounds.bottom > card.top)
             assertFalse(bounds.intersect(android.graphics.Rect(close.left, close.top, close.right, close.bottom)))
-            assertTrue(device.hasObject(By.text("No conviene")))
-            assertFalse(device.hasObject(By.text("$10.00/km  |  $300.00/h")))
+            assertFalse(bounds.intersect(android.graphics.Rect(reject.left, reject.top, reject.right, reject.bottom)))
+            assertTrue(device.hasObject(By.text("No conviene · $100.00")))
+            assertTrue(device.hasObject(By.text("$10.00/km  |  $300.00/h")))
             device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "safe-low-offer.png"))
             show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
             device.swipe(bounds.centerX(), bounds.centerY(), reject.left + reject.width / 2, reject.centerY, 12)
             val afterDrag = device.findObject(selector).visibleBounds
-            assertTrue("Dragging cannot move the verdict over the offer", afterDrag.bottom <= card.top - dp(24))
+            assertFalse("Dragging cannot cover reject", afterDrag.intersect(android.graphics.Rect(reject.left, reject.top, reject.right, reject.bottom)))
             device.findObject(rejectSelector).click()
             device.waitForIdle()
             assertTrue("Reject remains clickable", rejected.get())
             show(null)
-            assertTrue(device.wait(Until.gone(selector), 5_000))
+            compose.waitUntil(5_000) { vm.radar.overlayBounds.value.isNotEmpty() }
             show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime() - 3_000, vm.radar.screenRevision))
-            assertFalse(device.hasObject(selector))
+            assertTrue(vm.radar.overlayBounds.value.isNotEmpty())
             show(OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision))
             assertTrue(device.wait(Until.hasObject(selector), 5_000))
             compose.runOnUiThread {
                 vm.radar.overlaySafety.value = vm.radar.overlaySafety.value!!.copy(observedAt = SystemClock.elapsedRealtime() - 3_000)
                 overlay.expireSafety()
             }
-            assertTrue(device.wait(Until.gone(selector), 5_000))
-            // A new favorable verdict restores the regular card and its touchability/width.
-            runBlocking { withContext(Dispatchers.Main) {
-                overlay.show(listOf(ScreenEvaluation(value.copy(level = Level.HIGH), card)))
-            } }
-            assertTrue(device.wait(Until.hasObject(selector), 5_000))
-            assertTrue(device.hasObject(By.text("Conviene · $100.00")))
+            assertTrue(vm.radar.overlayBounds.value.isNotEmpty())
+            for (level in Level.entries) {
+                runBlocking { withContext(Dispatchers.Main) {
+                    vm.radar.overlaySafety.value = OverlaySafety(listOf(close, reject), listOf(card), SystemClock.elapsedRealtime(), vm.radar.screenRevision)
+                    overlay.show(listOf(ScreenEvaluation(value.copy(level = level), card)))
+                } }
+                assertTrue(device.wait(Until.hasObject(selector), 5_000))
+                assertTrue(device.hasObject(By.text("${level.label()} · $100.00")))
+            }
             show(null)
-            assertTrue(device.wait(Until.gone(selector), 5_000))
+            assertTrue(vm.radar.overlayBounds.value.isNotEmpty())
         } finally { compose.runOnUiThread { overlay.hide(); vm.radar.overlaySafety.value = null } }
     }
 }

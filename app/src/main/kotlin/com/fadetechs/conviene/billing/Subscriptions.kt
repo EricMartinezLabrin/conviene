@@ -46,8 +46,9 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
     private val client by lazy { BillingClient.newBuilder(context).setListener(this)
         .enableAutoServiceReconnection()
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build() }
+    private val disabledMessage get() = if(BuildConfig.DEBUG) "Google Play deshabilitado en desarrollo" else "Para comprar o renovar tu mensualidad, habla con tu distribuidor."
     fun connect() {
-        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Modo desarrollo: activa Premium de desarrollo para probar sin compras";return}
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value=disabledMessage;return}
         if (client.isReady) { scope.launch { refresh() }; return }
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
@@ -66,7 +67,7 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         }
     }
     suspend fun refresh() = mutex.withLock {
-        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Modo desarrollo: Google Play está deshabilitado";return@withLock}
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value=disabledMessage;return@withLock}
         if(prefs.account.first()==null)return@withLock
         val owner=prefs.owner.first()
         if (!client.isReady) { connect(); return@withLock }
@@ -137,7 +138,7 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
         } finally { connection.disconnect() }
     }
     fun buy(activity: Activity, plan: Plan) {
-        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value="Las compras están deshabilitadas en esta instalación de desarrollo";return}
+        if(!BuildConfig.PLAY_BILLING_ENABLED) {message.value=disabledMessage;return}
         try {
             billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
         } catch (e: IllegalArgumentException) {
