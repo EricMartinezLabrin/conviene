@@ -5,6 +5,32 @@ import { recentDayFilters } from "./analytics.ts";
 import { activityDays, pagesFor } from "./dashboard.ts";
 import { knownTotal, offerRecordsPath, resultLimits } from "./offerRecords.ts";
 
+test("invitation and catalog failures use product language without exposing provider configuration", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const code of ["CLERK_INVITATIONS_DISABLED", "CLERK_DIRECTORY_UNAVAILABLE", "CLERK_INVITATION_RATE_LIMIT", "CLERK_INVITATION_CONFLICT", "PLAY_CATALOG_DISABLED", "PLAY_CATALOG_UNAVAILABLE"]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({ error: code }), { status: 503 });
+      const api = makeApi("https://example.com", async () => "session");
+      await assert.rejects(() => api("/v1/admin/commerce/invitations", "POST", { name: "Ana", email: "ana@example.test" }), error => {
+        assert.ok(error instanceof Error);
+        assert.doesNotMatch(error.message, /clerk|google|play|BILLING_ENABLED|SECRET_KEY|user[_ ]id/i);
+        return true;
+      });
+    }
+  } finally { globalThis.fetch = original; }
+});
+
+test("session and network failures cannot expose dependency errors in the interface", async () => {
+  const original = globalThis.fetch;
+  try {
+    const unavailableSession = makeApi("https://example.com", async () => { throw new Error("Clerk SDK internal error"); });
+    await assert.rejects(() => unavailableSession("/v1/admin/commerce/me"), { message: "No se pudo comprobar tu sesión. Vuelve a iniciar sesión." });
+    globalThis.fetch = async () => { throw new Error("Dependency transport failure"); };
+    const api = makeApi("https://example.com", async () => "session");
+    await assert.rejects(() => api("/v1/admin/commerce/me"), { message: "No se pudo conectar con Conviene. Revisa tu conexión y vuelve a intentar." });
+  } finally { globalThis.fetch = original; }
+});
+
 test("raw inventory starts unfiltered and supports all requested page sizes", () => {
   assert.equal(offerRecordsPath(50), "/v1/admin/market/offers?limit=50");
   for (const size of [10, 20, 50, 100, 1000, 5000]) {

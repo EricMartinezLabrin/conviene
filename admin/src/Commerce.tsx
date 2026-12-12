@@ -210,7 +210,6 @@ export function AdminPortal({
                 Comprueba la conexión y los permisos de esta cuenta. Un error de
                 conexión no confirma que te falte un rango.
               </Typography>
-              <Typography className="mono">{userId}</Typography>
               <Button onClick={() => setRetry((v) => v + 1)}>
                 Reintentar conexión
               </Button>
@@ -862,7 +861,7 @@ function CommercePanel({
           </Panel>
           <p className="quiet-note">
             Cobros registrados manualmente. No incluye compras automáticas de
-            Google Play ni procesa cargos o devoluciones.
+            la tienda de aplicaciones ni procesa cargos o devoluciones.
           </p>
         </div>
       )}
@@ -888,14 +887,14 @@ function CommercePanel({
           />
           <Panel title="Cuentas registradas sin asignar" eyebrow="registros de la app" tone="lilac">
             <Typography sx={{ mb: 2 }}>Las cuentas con país confirmado aparecen al equipo de ese país. Asignar una cuenta la incorpora a una cartera; no activa Premium ni registra una venta.</Typography>
-            {directorySync && !directorySync.configured && <Alert severity="warning">Falta configurar CLERK_SECRET_KEY en el servidor para importar las cuentas existentes y sincronizar nuevos registros.</Alert>}
-            {directorySync?.error && <Alert severity="warning">No se pudo sincronizar con Clerk. Se conserva el último listado; revisa la credencial del servidor.</Alert>}
-            {directorySync?.configured && <Typography variant="body2">{directorySync.running ? "Sincronizando con Clerk…" : directorySync.lastSuccess ? `Última sincronización: ${dateTime(directorySync.lastSuccess)}` : "Esperando la primera sincronización con Clerk…"}</Typography>}
+            {directorySync && !directorySync.configured && <Alert severity="warning">La actualización automática de cuentas todavía no está disponible. Contacta al responsable del panel.</Alert>}
+            {directorySync?.error && <Alert severity="warning">No se pudieron actualizar las cuentas. Se conserva el último listado; vuelve a intentar más tarde.</Alert>}
+            {directorySync?.configured && <Typography variant="body2">{directorySync.running ? "Actualizando cuentas…" : directorySync.lastSuccess ? `Última actualización: ${dateTime(directorySync.lastSuccess)}` : "Esperando la primera actualización de cuentas…"}</Typography>}
             <Button disabled={busy} onClick={() => void action(() => loadRegistrations())}>Actualizar registros</Button>
             {registrations.items.length ? <div className="table-wrap"><Table className="data-table" aria-label="Cuentas registradas sin asignar">
               <TableHead><TableRow>{["Cuenta", "País", "Acciones"].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
               <TableBody>{registrations.items.map(account => <TableRow key={account.subject}>
-                <TableCell>{account.name || "Cuenta de Conviene"}<br />{account.email}<br /><span className="table-secondary">{account.subject}</span></TableCell>
+                <TableCell>{account.name || "Cuenta de Conviene"}<br />{account.email}</TableCell>
                 <TableCell>{account.country ?? "Pendiente de confirmar en la app"}</TableCell>
                 <TableCell><Button disabled={busy || !account.country} onClick={() => setAssignment({ account, seller: actor.subject })}>Asignar a cartera</Button></TableCell>
               </TableRow>)}</TableBody>
@@ -917,7 +916,7 @@ function CommercePanel({
             >
               <TextField
                 disabled={busy}
-                label="Nombre, email o User ID exacto"
+                label="Nombre o correo electrónico"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -955,9 +954,6 @@ function CommercePanel({
                           </span>
                         </TableCell>
                         <TableCell>
-                          <span className="table-secondary mono">
-                            {c.subject}
-                          </span>
                           <span className="table-secondary">
                             Vendedor: {c.seller}
                           </span>
@@ -1038,7 +1034,7 @@ function CommercePanel({
             )}
           </Panel>
           <p className="quiet-note">
-            La vigencia corresponde al acceso manual. Las compras de Google Play
+            La vigencia corresponde al acceso manual. Las compras en la tienda
             se verifican por separado.
           </p>
         </>
@@ -1102,15 +1098,12 @@ function CommercePanel({
                       <TableRow key={m.subject} hover>
                         <TableCell>
                           <span className="table-primary">{m.name}</span>
-                          <span className="table-secondary mono">
-                            {m.subject}
-                          </span>
                         </TableCell>
                         <TableCell>{roles[m.role]}</TableCell>
                         <TableCell>
                           {m.country}
                           <span className="table-secondary mono">
-                            {m.parent}
+                            {m.parent === actor.subject ? "Mi equipo" : team.find(parent => parent.subject === m.parent)?.name ?? "Administración general"}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -1176,7 +1169,7 @@ function CommercePanel({
               Este formulario registra un pago que ya recibiste por fuera. No
               cobra tarjetas ni procesa transferencias. Los días se suman al
               acceso manual vigente, o empiezan hoy si no lo hay. Una compra de
-              Google Play mantiene su vigencia independiente.
+              la tienda de aplicaciones mantiene su vigencia independiente.
             </Alert>
             <TextField
               select
@@ -1194,7 +1187,7 @@ function CommercePanel({
               <MenuItem value="">Seleccionar cliente</MenuItem>
               {customers.map((c) => (
                 <MenuItem key={c.id} value={c.id}>
-                  {c.name} · {c.subject} · {c.country}
+                  {c.name}{c.email ? ` · ${c.email}` : ""} · {c.country}
                 </MenuItem>
               ))}
             </TextField>
@@ -1281,7 +1274,7 @@ function CommercePanel({
         <DialogTitle>Asignar cuenta a una cartera</DialogTitle>
         <DialogContent>
           {error && <Alert severity="error">{error}</Alert>}
-          <Typography sx={{ mb: 2 }}>{assignment?.account.name || assignment?.account.subject} · {assignment?.account.country}</Typography>
+          <Typography sx={{ mb: 2 }}>{assignment?.account.name || assignment?.account.email || "Cuenta de Conviene"} · {assignment?.account.country}</Typography>
           <TextField select fullWidth label="Responsable comercial" value={assignment?.seller ?? ""} disabled={busy} onChange={event => setAssignment(value => value ? { ...value, seller: event.target.value } : null)}>
             <MenuItem value={actor.subject}>Mi cartera</MenuItem>
             {team.filter(member => member.active && member.country === assignment?.account.country && member.subject !== actor.subject).map(member => <MenuItem key={member.subject} value={member.subject}>{member.name} · {roleNames[member.role as keyof typeof roleNames] ?? member.role}</MenuItem>)}

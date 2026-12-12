@@ -1,23 +1,27 @@
 export type TokenProvider = () => Promise<string | null>;
 export function makeApi(base: string, getToken: TokenProvider) {
   const url = new URL(base);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('La API requiere HTTPS');
-  if(url.username || url.password || url.search || url.hash) throw new Error('URL de API inválida');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('El panel requiere una conexión segura');
+  if(url.username || url.password || url.search || url.hash) throw new Error('La dirección del servicio no es válida');
   return async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     if(!path.startsWith('/v1/') || path.includes('..')) throw new Error('Ruta inválida');
-    const token = await getToken();
+    let token: string | null;
+    try { token = await getToken(); }
+    catch { throw new Error('No se pudo comprobar tu sesión. Vuelve a iniciar sesión.'); }
     if (!token) throw new Error('Inicia sesión para continuar');
-    const response = await fetch(base.replace(/\/$/,'') + path, {method,redirect:'error',headers:{Authorization:`Bearer ${token}`,Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+    let response: Response;
+    try { response = await fetch(base.replace(/\/$/,'') + path, {method,redirect:'error',headers:{Authorization:`Bearer ${token}`,Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)}); }
+    catch { throw new Error('No se pudo conectar con Conviene. Revisa tu conexión y vuelve a intentar.'); }
     if (!response.ok) {
       const detail=await response.json().catch(()=>null) as {error?:string}|null;
       if (detail?.error === 'PLAY_PRICE_CONFLICT') throw new Error('El catálogo cambió. Cierra la edición, actualiza el catálogo y revisa el precio antes de guardar.');
-      if (detail?.error === 'PLAY_CATALOG_DISABLED') throw new Error('Activa BILLING_ENABLED en el servidor y configura las credenciales de Google Play.');
-      if (detail?.error === 'PLAY_CATALOG_UNAVAILABLE') throw new Error('Google Play no permitió consultar o modificar el catálogo. Revisa el producto y los permisos de la cuenta de servicio; actualiza el catálogo antes de reintentar.');
+      if (detail?.error === 'PLAY_CATALOG_DISABLED') throw new Error('La administración de suscripciones todavía no está disponible. Contacta al responsable del panel.');
+      if (detail?.error === 'PLAY_CATALOG_UNAVAILABLE') throw new Error('No se pudo consultar o modificar el catálogo de suscripciones. Actualízalo antes de reintentar.');
       const directoryMessages: Record<string,string> = {
-        CLERK_INVITATIONS_DISABLED: 'Configura CLERK_SECRET_KEY en el servidor para habilitar las invitaciones de registro.',
-        CLERK_DIRECTORY_UNAVAILABLE: 'No se pudo confirmar el envío con Clerk. Reintenta desde el formulario o desde Invitaciones de registro; se conserva la misma solicitud para evitar duplicados.',
-        CLERK_INVITATION_RATE_LIMIT: 'Clerk alcanzó el límite de invitaciones. Espera antes de reintentar el envío.',
-        CLERK_INVITATION_CONFLICT: 'Clerk ya tiene una cuenta o invitación para este correo, o no permite invitarlo. Si ya se registró, búscalo en las cuentas existentes; si recibió una invitación, debe usar ese correo.',
+        CLERK_INVITATIONS_DISABLED: 'Las invitaciones todavía no están disponibles. Contacta al responsable del panel.',
+        CLERK_DIRECTORY_UNAVAILABLE: 'No se pudo confirmar el envío. Reintenta desde el formulario o desde Invitaciones de registro; se conserva la misma solicitud para evitar duplicados.',
+        CLERK_INVITATION_RATE_LIMIT: 'Se alcanzó el límite temporal de invitaciones. Espera antes de reintentar el envío.',
+        CLERK_INVITATION_CONFLICT: 'Este correo ya tiene una cuenta o invitación, o no está disponible para invitarlo. Si ya se registró, búscalo en las cuentas existentes; si recibió una invitación, debe usar ese correo.',
         INVITATION_ALREADY_PENDING: 'Ya existe una invitación pendiente para ese correo. Revisa Invitaciones de registro o consulta al superadmin.',
         INVITATION_ACCOUNT_EXISTS: 'Este correo ya tiene una cuenta registrada. Búscala en los registros existentes para asignarla sin crear otra cuenta.',
         INVITATION_REQUEST_CONFLICT: 'Esta solicitud ya se guardó con otros datos. Actualiza las invitaciones antes de volver a intentarlo.',

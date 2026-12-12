@@ -32,6 +32,8 @@ Follow official Kotlin style with four-space indentation, `PascalCase` types, `c
 
 ## UI & UX Design
 
+Use Conviene product language throughout the admin, including sign-in, errors and empty states. Never show dependency/provider names, environment variables or setup instructions in the interface. Invite customers and team members with name and email; never ask operators to copy authentication-provider IDs. Keep necessary country, role and team assignment controls and enforce their authorization on the server. Technical setup belongs in developer documentation.
+
 Always read the repository-root [DESIGN.md](DESIGN.md) before making any UI or UX change, including small edits. Apply its design guidelines to every interface: Android screens, overlays, notifications, the web admin, and any future UI. Use it to guide colors, typography, spacing, components, interactions, and responsive behavior while preserving functionality and accessibility.
 
 ## Testing Guidelines

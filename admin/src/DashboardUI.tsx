@@ -298,7 +298,7 @@ export function DashboardShell({
         ))}
       </nav>
       <div className="sidebar-bottom">
-        <span className="live-dot" /> Acceso protegido por Clerk
+        <span className="live-dot" /> Acceso seguro
         <small>Conviene · Panel de control</small>
       </div>
     </>

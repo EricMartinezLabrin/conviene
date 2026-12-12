@@ -11,7 +11,7 @@ const states: Record<string, string> = { DRAFT: "Envío sin confirmar", PENDING:
 export function InvitationDialog({ api, actor, team, kind, open, onClose, onSent }: {
   api: Api; actor: Actor; team: TeamMember[]; kind: "CUSTOMER" | "SELLER"; open: boolean; onClose: () => void; onSent: () => void;
 }) {
-  const initial = () => ({ id: crypto.randomUUID(), email: "", name: "", phone: "", country: actor.country ?? "MX", kind: kind as string, parent: actor.subject });
+  const initial = () => ({ id: crypto.randomUUID(), email: "", name: "", country: actor.country ?? "MX", kind: kind as string, parent: actor.subject });
   const [input, setInput] = useState(initial);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => { if (open) { setInput(initial()); setError(""); } }, [open]);
@@ -26,10 +26,9 @@ export function InvitationDialog({ api, actor, team, kind, open, onClose, onSent
     <DialogTitle>{kind === "CUSTOMER" ? "Invitar cliente" : "Invitar miembro"}</DialogTitle>
     <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
       {error && <Alert severity="error">{error}</Alert>}
-      <Typography>Clerk enviará un correo para que la persona acepte la invitación y termine su registro de forma segura.</Typography>
+      <Typography>Enviaremos un correo para que la persona acepte la invitación y termine su registro de forma segura.</Typography>
       <TextField label="Nombre" value={input.name} required disabled={busy} inputProps={{ maxLength: 120 }} onChange={e => change({ name: e.target.value })} />
       <TextField label="Correo electrónico" type="email" value={input.email} required disabled={busy} inputProps={{ maxLength: 254 }} onChange={e => change({ email: e.target.value })} />
-      {kind === "CUSTOMER" && <TextField label="Teléfono (opcional)" type="tel" value={input.phone} disabled={busy} inputProps={{ maxLength: 40 }} onChange={e => change({ phone: e.target.value })} />}
       {actor.role === "SUPERADMIN" && <>
         {kind !== "CUSTOMER" && <TextField select label="Rango" value={input.kind} disabled={busy} onChange={e => change({ kind: e.target.value, parent: actor.subject })}>
           {["SELLER", "LEADER"].map(role => <MenuItem key={role} value={role}>{roleNames[role as keyof typeof roleNames]}</MenuItem>)}

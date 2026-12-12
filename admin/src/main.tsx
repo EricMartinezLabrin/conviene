@@ -27,6 +27,8 @@ createRoot(document.getElementById("root")!).render(
             borderRadius: "8px",
           },
           elements: {
+            footer: { display: "none" },
+            userButtonPopoverFooter: { display: "none" },
             cardBox: "auth-clerk",
             card: { boxShadow: "none", border: "1px solid #42433d" },
             formButtonPrimary: {
@@ -62,10 +64,10 @@ createRoot(document.getElementById("root")!).render(
           </h1>
         </div>
         <div className="auth-form">
-          <Panel title="Configura el administrador">
+          <Panel title="El panel no está disponible">
             <Typography color="text.secondary">
-              Define VITE_CLERK_PUBLISHABLE_KEY y VITE_API_BASE_URL en la
-              configuración de compilación y vuelve a generar el administrador.
+              No se pudo preparar el acceso a Conviene. Contacta al responsable
+              del panel para que revise la configuración.
             </Typography>
           </Panel>
         </div>

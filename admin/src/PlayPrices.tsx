@@ -67,7 +67,7 @@ export function PlayPrices({ api }: { api: Api }) {
       );
       setSelected(null);
       setNotice(
-        "Google Play aceptó el precio. La landing lo consultará en su próxima actualización; la app lo recibirá cuando Google Play propague el cambio.",
+        "El precio se guardó. El sitio web y la app lo mostrarán cuando termine la actualización del catálogo.",
       );
     } catch (e) {
       setError((e as Error).message);
@@ -79,7 +79,7 @@ export function PlayPrices({ api }: { api: Api }) {
     <>
       <PageHeading
         eyebrow="suscripciones"
-        title="Precios de Google Play"
+        title="Precios y suscripciones"
         description="Administra los precios base de Premium para nuevas contrataciones en México y Chile."
         action={
           <Button disabled={busy} onClick={load}>
@@ -98,10 +98,10 @@ export function PlayPrices({ api }: { api: Api }) {
         </Alert>
       )}
       <Alert severity="info" sx={{ mb: 3 }}>
-        Los importes se guardan en Google Play. La app muestra el precio y las
-        ofertas elegibles de la cuenta; la landing muestra el precio base por
+        Los importes se guardan en el catálogo de la tienda. La app muestra el precio y las
+        ofertas elegibles de la cuenta; el sitio web muestra el precio base por
         país. Los suscriptores actuales conservan sus condiciones. Las pruebas y
-        descuentos se administran en Play Console.
+        descuentos requieren una configuración independiente.
       </Alert>
       <Stack spacing={2}>
         {catalog?.prices.map((price) => (
@@ -122,7 +122,7 @@ export function PlayPrices({ api }: { api: Api }) {
                 <Typography color="text.secondary">
                   {price.available
                     ? "Disponible para nuevas contrataciones"
-                    : "No disponible: revisa el plan en Play Console"}
+                    : "No disponible para nuevas contrataciones"}
                 </Typography>
               </div>
               <Button
@@ -140,8 +140,8 @@ export function PlayPrices({ api }: { api: Api }) {
         ))}
         {catalog && !catalog.prices.length && (
           <Alert severity="warning">
-            Crea los planes monthly (P1M) y annual (P1Y), con regiones MX y CL,
-            en la suscripción conviene_premium de Play Console.
+            No hay planes disponibles. Contacta al responsable de suscripciones
+            para habilitar los planes mensual y anual de México y Chile.
           </Alert>
         )}
       </Stack>
@@ -176,7 +176,7 @@ export function PlayPrices({ api }: { api: Api }) {
             error={amount !== "" && !valid}
           />
           <Typography sx={{ mt: 2 }}>
-            Al confirmar se modifica el catálogo real de Google Play. No cambia
+            Al confirmar se modifica el catálogo real de la tienda. No cambia
             la disponibilidad, las ofertas ni las renovaciones de suscriptores
             actuales. La propagación puede tardar.
           </Typography>
@@ -191,7 +191,7 @@ export function PlayPrices({ api }: { api: Api }) {
             Cancelar
           </Button>
           <Button disabled={busy || !valid} onClick={save}>
-            Guardar en Google Play
+            Guardar precio
           </Button>
         </DialogActions>
       </Dialog>

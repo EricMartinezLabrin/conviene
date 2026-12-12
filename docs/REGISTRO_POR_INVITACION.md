@@ -2,7 +2,7 @@
 
 ## Flujo de uso
 
-1. En **Clientes y cuentas → Invitar cliente**, escribe nombre y correo; teléfono es opcional. El superadmin elige país; líderes y vendedores utilizan su país asignado.
+1. En **Clientes y cuentas → Invitar cliente**, escribe únicamente nombre y correo como datos de registro. El superadmin elige país; líderes y vendedores utilizan su país asignado. No se pide teléfono, contraseña ni identificador de autenticación.
 2. Pulsa **Enviar invitación**. El servidor crea una invitación oficial de Clerk y Clerk envía el correo. La persona abre el enlace y completa el registro en las páginas alojadas por Clerk, con los requisitos de autenticación de tu instancia. No debes crearle una contraseña ni copiar un ID.
 3. En **Invitaciones de registro** se muestra **Pendiente de registro**. Cuando termine, el servidor importa la cuenta y la vincula a la cartera del remitente. Puede tardar hasta un minuto desde la siguiente sincronización correcta con Clerk. El estado cambia a **Registro completado**.
 4. Ya puedes registrar una venta o regalo de días para ese cliente. La invitación por sí misma no concede días ni Premium. El conductor inicia sesión con esa misma cuenta en Android y actualiza su acceso.
@@ -10,6 +10,12 @@
 En **Equipo → Invitar miembro** funciona igual. El superadmin invita líderes o vendedores y puede elegir el líder responsable de un vendedor. Un líder solo invita vendedores a su propio equipo y país. Un vendedor solo invita clientes. El rango se aplica al terminar el registro; nunca se toma de datos editables por el usuario.
 
 Clerk crea el usuario definitivo al aceptar y completar el registro. Antes existe una invitación pendiente, no una cuenta con contraseña puesta por el administrador.
+
+La interfaz del admin utiliza únicamente lenguaje de Conviene. No muestra nombres de proveedores o dependencias, variables de entorno ni instrucciones de configuración. Las referencias técnicas de esta guía son para quien mantiene el proyecto. País, rango y superior son opciones comerciales protegidas por permisos; no son datos de autenticación que deba proporcionar la persona invitada.
+
+## Si todavía se pide User ID
+
+Ese formulario pertenece a una versión anterior del panel. Reconstruye y despliega **server** y **admin**, en ese orden, siguiendo la configuración de producción de abajo. El contenedor del admin debe compilar `admin/src` con `admin/Dockerfile`, contexto raíz del repositorio; no debe publicar una copia antigua de `admin/dist`. Reiniciar un contenedor anterior no actualiza su código. Si el servicio de invitaciones responde 404, el servidor publicado todavía no dispone de ese flujo. Actualizar solo el navegador o solo el panel no añade la ruta al servidor.
 
 ## Configuración manual para producción
 
