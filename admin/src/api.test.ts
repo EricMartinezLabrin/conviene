@@ -5,6 +5,22 @@ import { recentDayFilters } from "./analytics.ts";
 import { activityDays, pagesFor } from "./dashboard.ts";
 import { knownTotal, offerRecordsPath, resultLimits } from "./offerRecords.ts";
 
+test("team removal failures explain protected accounts dependencies and explicit restoration", async () => {
+  const original = globalThis.fetch;
+  try {
+    const api=makeApi("https://example.com",async()=>"session");
+    for (const [code,expected] of [
+      ["TEAM_HAS_MEMBERS",/miembros a cargo.*desactivados/],
+      ["MEMBER_REMOVAL_FORBIDDEN",/propio acceso.*administración general/],
+      ["STAFF_REMOVED",/Invitar miembro/],
+      ["MEMBER_NOT_FOUND",/Actualiza el equipo/],
+    ] as const) {
+      globalThis.fetch=async()=>new Response(JSON.stringify({error:code}),{status:409});
+      await assert.rejects(()=>api("/v1/admin/commerce/team/user_example","DELETE"),expected);
+    }
+  } finally {globalThis.fetch=original;}
+});
+
 test("invitation and catalog failures use product language without exposing provider configuration", async () => {
   const original = globalThis.fetch;
   try {

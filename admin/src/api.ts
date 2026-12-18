@@ -39,6 +39,10 @@ export function makeApi(base: string, getToken: TokenProvider) {
         COUNTRY_CONFIRMATION_REQUIRED: 'El usuario debe confirmar su país desde la app antes de asignar su cuenta.',
         ACCOUNT_NOT_FOUND: 'La cuenta ya no está disponible. Actualiza los registros.',
         SELLER_NOT_FOUND: 'El responsable comercial no existe o no está disponible.',
+        MEMBER_NOT_FOUND: 'Este miembro ya no está disponible. Actualiza el equipo.',
+        MEMBER_REMOVAL_FORBIDDEN: 'No puedes eliminar tu propio acceso ni una cuenta de administración general.',
+        TEAM_HAS_MEMBERS: 'Este líder todavía tiene miembros a cargo. Elimínalos primero, incluso si están desactivados.',
+        STAFF_REMOVED: 'Este miembro fue eliminado del equipo. Para agregarlo nuevamente, usa Invitar miembro y selecciona que ya tiene una cuenta.',
         COUNTRY_SCOPE_REQUIRED: 'El país de la cuenta no corresponde al ámbito permitido para esta operación.',
       };
       if(detail?.error && directoryMessages[detail.error]) throw new ApiFailure(directoryMessages[detail.error],detail.error);

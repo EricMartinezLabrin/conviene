@@ -9,6 +9,7 @@ import org.junit.BeforeClass
 import org.junit.AfterClass
 import io.ktor.server.testing.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -62,6 +63,43 @@ class CommerceStoreTest {
         assertFalse(commerce.entitlement(account.subject).active)
         commerce.recordSale(seller,this.input(client,"0","GIFT",30))
         assertTrue(commerce.entitlement(account.subject).active)
+    }
+    @Test fun unverifiedEmailIsVisibleAndSearchableWithoutCompletingInvitationsOrAssigningByEmail() {
+        val invite = inviteInput()
+        commerce.prepareInvitation(seller,invite)
+        val subject = "user_" + UUID.randomUUID().toString().replace("-", "")
+        val raw = """{"id":"$subject","created_at":1,"public_metadata":{"conviene_invitation_id":"${invite.id}"},"primary_email_address_id":"mail","email_addresses":[{"id":"mail","email_address":"${invite.email}","verification":null}]}"""
+        commerce.confirmCountry(MarketPrincipal(subject,"driver"),Country.MX)
+        commerce.syncAccount(parseClerkAccount(Json.parseToJsonElement(raw).jsonObject))
+        val pending = commerce.registeredAccounts(root,invite.email).items.single()
+        assertEquals(invite.email,pending.displayEmail)
+        assertEquals("",pending.email)
+        assertFalse(pending.emailVerified)
+        assertTrue(commerce.customers(seller,subject).isEmpty())
+        assertEquals("DRAFT",commerce.invitations(seller).single { it.id == invite.id }.status)
+        assertNull(commerce.salesCustomer(seller,invite.email))
+        assertFailsWith<MarketFailure> { commerce.addExistingStaff(mx,ExistingStaffInput(invite.email,"SELLER",Country.MX,mx.subject)) }
+
+        val assigned = commerce.assignAccount(root,subject,seller.subject)
+        assertEquals(invite.email,assigned.displayEmail)
+        assertEquals(false,assigned.emailVerified)
+        var visible = commerce.customers(seller,invite.email).single()
+        assertEquals(assigned.id,visible.id)
+        assertEquals(invite.email,visible.displayEmail)
+        assertEquals("",visible.email)
+        assertEquals(false,visible.emailVerified)
+        assertTrue(commerce.customers(direct,invite.email).isEmpty())
+        assertNull(commerce.salesCustomer(seller,invite.email))
+        assertFalse(commerce.entitlement(subject).active)
+
+        val verified = raw.replace("\"verification\":null","\"verification\":{\"status\":\"verified\"}")
+        commerce.syncAccount(parseClerkAccount(Json.parseToJsonElement(verified).jsonObject))
+        visible = commerce.customers(seller,invite.email).single()
+        assertEquals(assigned.id,visible.id)
+        assertEquals(invite.email,visible.email)
+        assertEquals(true,visible.emailVerified)
+        assertEquals(assigned.id,commerce.salesCustomer(seller,invite.email)!!.id)
+        assertFalse(commerce.entitlement(subject).active)
     }
     @Test fun invitationScopeIdempotencyAndPendingEmailCannotBeStolenByAnotherTeam() {
         val input=inviteInput(); val first=commerce.prepareInvitation(mx,input)
@@ -167,7 +205,7 @@ class CommerceStoreTest {
 
                 response = """[{"id":"invalid-$subject","created_at":1,"first_name":"$name"}]"""
                 directory.sync()
-                assertTrue(appender.list.any { it.formattedMessage.contains("stage=parse offset=0 processed=0 failureType=IllegalArgumentException") })
+                assertTrue(appender.list.any { it.formattedMessage.contains("stage=parse offset=0 processed=0 failureType=DirectoryProfileFailure") && it.formattedMessage.contains("profileField=id") })
 
                 response = """[{"id":"$subject","created_at":1,"first_name":"$name","primary_email_address_id":"mail","email_addresses":[{"id":"mail","email_address":"$email","verification":{"status":"verified"}}]}]"""
                 directory.sync()
@@ -192,6 +230,22 @@ class CommerceStoreTest {
                 directory.sync()
                 assertNull(directory.status().error)
                 assertEquals(recovered, commerce.registeredAccounts(root, subject).items.single())
+                // Production stopped after five profiles. A valid sixth profile with verification=null
+                // must neither abort the page nor prevent the seventh profile from being imported.
+                val validProfile = Json.parseToJsonElement(response).jsonArray.single().jsonObject
+                response = JsonArray((0..6).map { index ->
+                    val profile = validProfile + ("id" to JsonPrimitive("$subject$index"))
+                    if (index == 5) JsonObject(profile + ("email_addresses" to Json.parseToJsonElement("""[{"id":"mail","email_address":"$email","verification":null}]""")))
+                    else JsonObject(profile)
+                }).toString()
+                directory.sync()
+                assertNull(directory.status().error)
+                assertFalse(directory.status().running)
+                for (index in 0..6) {
+                    val imported = commerce.registeredAccounts(root,"$subject$index").items.single()
+                    assertEquals(name,imported.name)
+                    assertEquals(if (index == 5) "" else email,imported.email)
+                }
                 assertTrue(paths.all { it == "/v1/users?limit=100&offset=0&order_by=%2Bcreated_at" })
                 for (event in appender.list) {
                     val message = event.formattedMessage
@@ -219,6 +273,41 @@ class CommerceStoreTest {
         }
         assertTrue(commerce.customers(seller,"%").isEmpty())
         assertFalse(commerce.customers(seller,client.subject.dropLast(1)).any {it.id==client.id})
+    }
+    @Test fun automaticAccessShowsManualGiftPaidExtensionAndLinkedPlayWithoutChangingAuthorization() = kotlinx.coroutines.runBlocking {
+        val client = customer(seller)
+        val gift = commerce.recordSale(seller,input(client,"0","GIFT",7))
+        val paid = commerce.recordSale(seller,input(client,"100","CASH",30))
+        val manual = commerce.customersWithAccess(seller,client.subject).single().access!!
+        assertTrue(manual.active)
+        assertEquals(paid.expiresAt,manual.expiresAt)
+        assertEquals(listOf("GIFT","SALE"),manual.sources.map { it.kind })
+        assertEquals(listOf(true,false),manual.sources.map { it.active })
+        assertEquals("UNAVAILABLE",manual.playStatus)
+        assertEquals("CUSTOMER_NOT_FOUND",assertFailsWith<MarketFailure> { commerce.customerAccess(direct,client.id) }.code)
+
+        PurchaseStore(System.getenv("MARKET_TEST_JDBC_URL"),"conviene_test","").use { purchases ->
+            purchases.initialize()
+            val linked = CommerceStore(market,setOf(root.subject),purchases)
+            val now = System.currentTimeMillis()
+            val trial = VerifiedPurchase(Entitlement(true,now+86_400_000,now,"SUBSCRIPTION_STATE_ACTIVE"),PRODUCT,false,
+                PurchaseStore.hash(client.subject),"TRIAL",true,true)
+            val token = "trial-${UUID.randomUUID()}"
+            purchases.save(token,trial)
+            val summary = linked.customersWithAccess(seller,client.subject).single().access!!
+            assertEquals("RECORDED",summary.playStatus)
+            assertEquals(paid.expiresAt,summary.expiresAt)
+            assertEquals(listOf("ADMIN","ADMIN","GOOGLE_PLAY"),summary.sources.map {it.source})
+            assertTrue(summary.sources.last().promotion); assertTrue(summary.sources.last().testPurchase)
+            assertEquals("TRIAL",summary.sources.last().kind)
+            commerce.void(seller,paid.id,"Test cancellation")
+            assertEquals(gift.expiresAt,linked.customerAccess(seller,client.id).expiresAt)
+            commerce.void(seller,gift.id,"Test cancellation")
+            assertEquals(trial.entitlement.expiresAt,linked.customerAccess(seller,client.id).expiresAt)
+            purchases.save(token,trial.copy(entitlement=trial.entitlement.copy(active=false,verifiedAt=now+1)))
+            assertFalse(linked.customerAccess(seller,client.id).active)
+            assertEquals("NO_LINKED_PURCHASE",linked.customerAccess(seller,customer(seller).id).playStatus)
+        }
     }
     @Test fun scopesProtectSalesAndCustomersEvenAcrossCountriesAndSameCountryLeaders() {
         val superClient=customer(root); val crossBorder=customer(mx,Country.CL); val own=customer(seller); val rival=customer(other); val directClient=customer(direct)
@@ -374,6 +463,41 @@ class CommerceStoreTest {
         assertFailsWith<MarketFailure> {commerce.assignAccount(root,account,direct.subject)}
         assertFailsWith<MarketFailure> {customer(direct,subject=account)}
     }
+    @Test fun unassignedAccountsShowLinkedPlayAccessWithoutCreatingCustomersOrCrossingCountryScope() = kotlinx.coroutines.runBlocking {
+        val prefix = UUID.randomUUID().toString().replace("-", "")
+        val trialSubject = "user_${prefix}trial"
+        val expiredSubject = "user_${prefix}expired"
+        val pendingSubject = "user_${prefix}pending"
+        for (subject in listOf(trialSubject,expiredSubject,pendingSubject)) {
+            commerce.syncAccount(ClerkAccount(subject,"Unassigned $prefix","",123))
+        }
+        for (subject in listOf(trialSubject,expiredSubject)) commerce.confirmCountry(MarketPrincipal(subject,"driver"),Country.MX)
+        PurchaseStore(System.getenv("MARKET_TEST_JDBC_URL"),"conviene_test","").use { purchases ->
+            purchases.initialize()
+            val store = CommerceStore(market,setOf(root.subject),purchases)
+            val now = System.currentTimeMillis()
+            val trial = VerifiedPurchase(Entitlement(true,now+86_400_000,now,"SUBSCRIPTION_STATE_ACTIVE"),PRODUCT,false,kind="TRIAL")
+            purchases.save("unassigned-trial-${UUID.randomUUID()}",trial.forAccount(trialSubject))
+            purchases.save("unassigned-expired-${UUID.randomUUID()}",trial.copy(entitlement=Entitlement(false,now-1,now,"SUBSCRIPTION_STATE_EXPIRED"),kind="SALE").forAccount(expiredSubject))
+            val global = store.registeredAccountsWithAccess(root,prefix)
+            assertEquals(3,global.items.size)
+            val visibleTrial = global.items.single { it.subject == trialSubject }.access!!
+            assertTrue(visibleTrial.active)
+            assertEquals(trial.entitlement.expiresAt,visibleTrial.expiresAt)
+            assertEquals("GOOGLE_PLAY",visibleTrial.sources.single().source)
+            assertEquals("TRIAL",visibleTrial.sources.single().kind)
+            assertFalse(global.items.single { it.subject == expiredSubject }.access!!.active)
+            assertEquals("NO_LINKED_PURCHASE",global.items.single { it.subject == pendingSubject }.access!!.playStatus)
+            assertEquals(setOf(trialSubject,expiredSubject),store.registeredAccountsWithAccess(seller,prefix).items.map { it.subject }.toSet())
+            assertTrue(store.customers(root,prefix).isEmpty())
+            assertTrue(commerce.registeredAccounts(root,prefix).items.all { it.access == null })
+            val assigned = commerce.assignAccount(root,trialSubject,seller.subject)
+            val assignedAccess = store.customerAccess(seller,assigned.id)
+            assertEquals(visibleTrial.expiresAt,assignedAccess.expiresAt)
+            assertEquals(visibleTrial.sources,assignedAccess.sources)
+            assertFalse(store.registeredAccountsWithAccess(root,prefix).items.any { it.subject == trialSubject })
+        }
+    }
     @Test fun competingSellersCannotClaimTheSameRegistration() {
         val account="user_"+UUID.randomUUID().toString().replace("-","")
         commerce.syncAccount(ClerkAccount(account,"Concurrente","",123))
@@ -396,6 +520,12 @@ class CommerceStoreTest {
         val second=commerce.registeredAccounts(root,prefix,first.nextBefore)
         assertEquals(3,second.items.size)
         assertEquals(103,(first.items+second.items).map {it.subject}.distinct().size)
+        val withAccess = commerce.registeredAccountsWithAccess(root,prefix)
+        assertEquals(first.nextBefore,withAccess.nextBefore)
+        assertEquals(first.items.map {it.subject},withAccess.items.map {it.subject})
+        val nextAccess = commerce.registeredAccountsWithAccess(root,prefix,withAccess.nextBefore)
+        assertEquals(second.items.map {it.subject},nextAccess.items.map {it.subject})
+        assertTrue((withAccess.items+nextAccess.items).all { it.access?.playStatus == "UNAVAILABLE" })
         assertFailsWith<IllegalArgumentException> {commerce.registeredAccounts(root,"","invalid")}
     }
     @Test fun hierarchyAndAnalyticsCannotBeEscalated() {
@@ -410,6 +540,64 @@ class CommerceStoreTest {
         val disabled=commerce.saveStaff(mx,StaffMember("user_disabled","Desactivado","SELLER",Country.MX,mx.subject, false))
         assertFailsWith<MarketFailure>{commerce.actor(MarketPrincipal(disabled.subject,"driver"))}
         assertFailsWith<MarketFailure>{commerce.actor(MarketPrincipal("user_driver","driver"))}
+    }
+    @Test fun removingMemberRevokesCommercialAccessAndPreservesAccountCustomersSalesAndGrantedDays() {
+        val subject="user_"+UUID.randomUUID().toString().replace("-","")
+        val email="removed-${UUID.randomUUID()}@example.test"
+        val member=StaffMember(subject,"Miembro para eliminar","SELLER",Country.MX,mx.subject)
+        val principal=MarketPrincipal(subject,"driver")
+        commerce.saveStaff(mx,member)
+        commerce.syncAccount(ClerkAccount(subject,member.name,email,123))
+        commerce.confirmCountry(principal,Country.MX)
+        val client=customer(principal)
+        val sale=commerce.recordSale(principal,input(client,"0","GIFT",7))
+        commerce.removeStaff(mx,subject)
+        commerce.removeStaff(mx,subject) // Retry is idempotent.
+        assertFalse(commerce.hasStaff(subject))
+        assertFalse(commerce.team(mx).any {it.subject==subject})
+        assertEquals("COMMERCIAL_ACCESS_REQUIRED",assertFailsWith<MarketFailure> { commerce.actor(principal) }.code)
+        assertEquals("COMMERCIAL_ACCESS_REQUIRED",assertFailsWith<MarketFailure> { commerce.customers(principal) }.code)
+        assertEquals(client.id,commerce.customers(root,client.subject).single().id)
+        assertEquals(subject,report(root).sales.single {it.id==sale.id}.seller)
+        assertEquals(sale.expiresAt,commerce.entitlement(client.subject).expiresAt)
+        assertEquals(email,commerce.registeredAccounts(root,subject).items.single().email)
+        assertEquals(1,commerce.auditPage(root,Long.MAX_VALUE).count {it.action=="MEMBER_REMOVED" && it.resource==subject})
+        assertEquals("STAFF_REMOVED",assertFailsWith<MarketFailure> { commerce.saveStaff(mx,member) }.code)
+        commerce.syncAccount(ClerkAccount(subject,member.name,email,123))
+        assertFalse(commerce.hasStaff(subject))
+        assertEquals("ASSIGNMENT_IMMUTABLE",assertFailsWith<MarketFailure> { commerce.addExistingStaff(root,ExistingStaffInput(email,"LEADER",Country.MX,root.subject)) }.code)
+        commerce.addExistingStaff(mx,ExistingStaffInput(email,"SELLER",Country.MX,mx.subject))
+        assertTrue(commerce.hasStaff(subject))
+        assertEquals(client.id,commerce.customers(principal,client.subject).single().id)
+        assertEquals(sale.expiresAt,commerce.entitlement(client.subject).expiresAt)
+    }
+    @Test fun memberRemovalEnforcesScopeSelfProtectionAndLeaderDependenciesIncludingInactiveChildren() {
+        val leader=StaffMember("user_"+UUID.randomUUID().toString().replace("-",""),"Líder para eliminar","LEADER",Country.MX,root.subject)
+        val child=StaffMember("user_"+UUID.randomUUID().toString().replace("-",""),"Vendedor desactivado","SELLER",Country.MX,leader.subject,false)
+        commerce.saveStaff(root,leader);commerce.saveStaff(root,child)
+        val leaderPrincipal=MarketPrincipal(leader.subject,"driver")
+        assertEquals("TEAM_SCOPE_REQUIRED",assertFailsWith<MarketFailure> { commerce.removeStaff(seller,child.subject) }.code)
+        assertEquals("TEAM_SCOPE_REQUIRED",assertFailsWith<MarketFailure> { commerce.removeStaff(other,child.subject) }.code)
+        assertEquals("MEMBER_REMOVAL_FORBIDDEN",assertFailsWith<MarketFailure> { commerce.removeStaff(leaderPrincipal,leader.subject) }.code)
+        assertEquals("MEMBER_REMOVAL_FORBIDDEN",assertFailsWith<MarketFailure> { commerce.removeStaff(root,root.subject) }.code)
+        assertEquals("TEAM_HAS_MEMBERS",assertFailsWith<MarketFailure> { commerce.removeStaff(root,leader.subject) }.code)
+        commerce.removeStaff(leaderPrincipal,child.subject)
+        commerce.removeStaff(root,leader.subject)
+        assertFalse(commerce.team(root).any {it.subject in setOf(leader.subject,child.subject)})
+    }
+    @Test fun leaderRemovalCannotRaceWithCreatingAChild() {
+        val leader=StaffMember("user_"+UUID.randomUUID().toString().replace("-",""),"Líder concurrente","LEADER",Country.MX,root.subject)
+        val child=StaffMember("user_"+UUID.randomUUID().toString().replace("-",""),"Vendedor concurrente","SELLER",Country.MX,leader.subject)
+        commerce.saveStaff(root,leader)
+        val executor=Executors.newFixedThreadPool(2)
+        try {
+            val gate=java.util.concurrent.CountDownLatch(1)
+            val remove=executor.submit<Boolean> { gate.await();try {commerce.removeStaff(root,leader.subject);true} catch(e:MarketFailure){assertEquals("TEAM_HAS_MEMBERS",e.code);false} }
+            val create=executor.submit<Boolean> { gate.await();try {commerce.saveStaff(MarketPrincipal(leader.subject,"driver"),child);true} catch(e:MarketFailure){assertEquals("COMMERCIAL_ACCESS_REQUIRED",e.code);false} }
+            gate.countDown()
+            assertEquals(1,listOf(remove.get(),create.get()).count {it})
+            assertFalse(commerce.hasStaff(child.subject) && !commerce.hasStaff(leader.subject))
+        } finally {executor.shutdownNow()}
     }
     @Test fun currencyAndPaymentFiltersUseScopedFullReportTotals() {
         val who=MarketPrincipal("user_filterleader","driver")
@@ -464,8 +652,26 @@ class CommerceStoreTest {
         assertEquals(HttpStatusCode.OK,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"MX"}""")}.status)
         assertEquals(HttpStatusCode.BadRequest,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"US"}""")}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/account/access"){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/customers?includeAccess=true").status)
+        val visible = customer(seller)
+        commerce.recordSale(seller,input(visible,"0","GIFT",7))
+        val batch = client.get("/v1/admin/commerce/customers?includeAccess=true&search=${visible.subject}"){bearerAuth("seller")}
+        assertEquals(HttpStatusCode.OK,batch.status)
+        val account = Json.parseToJsonElement(batch.bodyAsText()).jsonArray.single().jsonObject
+        assertEquals(visible.id,account["id"]!!.jsonPrimitive.content)
+        val access = account["access"]!!.jsonObject
+        assertTrue(access["active"]!!.jsonPrimitive.boolean)
+        assertEquals("GIFT",access["sources"]!!.jsonArray.single().jsonObject["kind"]!!.jsonPrimitive.content)
         assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/market/health"){bearerAuth("viewer-leader")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.post("/v1/analytics/query"){bearerAuth("leader");contentType(ContentType.Application.Json);setBody("""{"country":"CL","platform":"UBER","metric":"OFFER_PER_KM","from":0,"until":1000}""")}.status)
         assertEquals(HttpStatusCode.Forbidden,client.put("/v1/admin/commerce/team"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"subject":"user_bad","name":"Bad","role":"LEADER","country":"MX","parent":"user_super"}""")}.status)
+        val removable=StaffMember("user_"+UUID.randomUUID().toString().replace("-",""),"Eliminar por API","SELLER",Country.MX,mx.subject)
+        commerce.saveStaff(mx,removable)
+        val removalPath="/v1/admin/commerce/team/${removable.subject}"
+        assertEquals(HttpStatusCode.Unauthorized,client.delete(removalPath).status)
+        assertEquals(HttpStatusCode.Forbidden,client.delete(removalPath){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.OK,client.delete(removalPath){bearerAuth("leader")}.status)
+        assertFalse(commerce.hasStaff(removable.subject))
+        assertEquals(HttpStatusCode.OK,client.delete(removalPath){bearerAuth("leader")}.status)
     }
 }

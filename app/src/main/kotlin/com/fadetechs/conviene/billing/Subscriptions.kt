@@ -6,6 +6,7 @@ import com.android.billingclient.api.*
 import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.*
+import com.fadetechs.conviene.auth.AccountSession
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -36,7 +37,7 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
     val renewal get() = renewalTerms(phases)
     val hasTrial get() = phases.firstOrNull()?.let { it.priceAmountMicros == 0L && it.recurrence != Recurrence.INFINITE } == true
 }
-@Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences) : PurchasesUpdatedListener {
+@Singleton class Subscriptions @Inject constructor(@ApplicationContext context: Context, private val prefs: Preferences, private val session: AccountSession) : PurchasesUpdatedListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val plans = MutableStateFlow<List<Plan>>(emptyList())
     val catalogMessage = MutableStateFlow("")
@@ -92,7 +93,7 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
                 prefs.saveEntitlement(Entitlement(status = if (owned.any { it.purchaseState == Purchase.PurchaseState.PENDING }) "PENDING" else "INACTIVE"),owner)
                 message.value = if (owned.isEmpty()) "No hay una suscripción activa en esta cuenta de Google Play" else "Compra pendiente; aún no concede acceso"
             } else {
-                val values = purchased.map { verify(it.purchaseToken) }
+                val values = purchased.map { verify(it.purchaseToken, owner) }
                 val best = values.filter { it.active }.maxByOrNull { it.expiresAt } ?: values.maxBy { it.expiresAt }
                 prefs.saveEntitlement(best,owner)
                 message.value = if (best.active) "Suscripción verificada" else "Suscripción sin acceso activo"
@@ -123,13 +124,16 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
             } else continuation.resume(available)
         }
     }
-    private suspend fun verify(token: String): Entitlement = withContext(Dispatchers.IO) {
+    private suspend fun verify(token: String, owner: String): Entitlement = withContext(Dispatchers.IO) {
+        val sessionToken = session.token()
+        require(prefs.owner.first() == owner) { "La cuenta cambió; vuelve a consultar el acceso" }
         val endpoint = billingVerificationEndpoint(BuildConfig.BILLING_API_URL)
         val connection = endpoint.toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"; connection.connectTimeout = 15_000; connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false; connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $sessionToken")
             connection.outputStream.use { it.write(codec.encodeToString(PurchaseRequest(token, "conviene_premium")).toByteArray()) }
             check(connection.responseCode == 200) { "El servidor no pudo verificar la suscripción (${connection.responseCode})" }
             val result = codec.decodeFromString<Entitlement>(connection.inputStream.bufferedReader().use { it.readText() })
@@ -145,9 +149,19 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
             message.value = e.message ?: "El servidor de suscripciones no está configurado"
             return
         }
-        val details = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(plan.product).setOfferToken(plan.offer.offerToken).build()
-        val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(details)).build())
-        if (result.responseCode != BillingClient.BillingResponseCode.OK) message.value = "No se pudo abrir la compra: ${result.debugMessage}"
+        scope.launch {
+            try {
+                val subject = prefs.account.first() ?: error("Inicia sesión para comprar")
+                session.token()
+                require(prefs.account.first() == subject) { "La cuenta cambió; vuelve a abrir la compra" }
+                val details = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(plan.product).setOfferToken(plan.offer.offerToken).build()
+                val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(details))
+                    .setObfuscatedAccountId(accountOwner(subject)).build()
+                val result = client.launchBillingFlow(activity, params)
+                if (result.responseCode != BillingClient.BillingResponseCode.OK) message.value = "No se pudo abrir la compra: ${result.debugMessage}"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message.value = e.message ?: "No se pudo abrir la compra" }
+        }
     }
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
         when (result.responseCode) {

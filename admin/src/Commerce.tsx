@@ -26,6 +26,8 @@ import { PlayPrices } from "./PlayPrices";
 import { InvitationDialog, InvitationHistory } from "./RegistrationInvitations";
 import { SalesCustomerPicker } from "./SalesCustomerPicker";
 import { SalesStatisticsPanel } from "./SalesStatistics";
+import { CustomerAccessDetails, type CustomerAccess } from "./CustomerAccess";
+import { AccountEmail } from "./AccountEmail";
 import {
   DashboardShell,
   EmptyState,
@@ -64,8 +66,11 @@ export type Customer = {
   email: string;
   phone: string;
   seller: string;
+  access?: CustomerAccess | null;
+  displayEmail?: string;
+  emailVerified?: boolean | null;
 };
-type RegisteredAccount = { subject: string; name: string; email: string; country: string | null; createdAt: number };
+type RegisteredAccount = { subject: string; name: string; email: string; country: string | null; createdAt: number; displayEmail?: string; emailVerified?: boolean; access?: CustomerAccess | null };
 type RegistrationsPage = { items: RegisteredAccount[]; nextBefore?: string | null };
 type DirectorySync = { configured: boolean; running: boolean; lastSuccess?: number | null; error?: string | null };
 type Sale = {
@@ -278,9 +283,6 @@ function CommercePanel({
   const [registrations, setRegistrations] = useState<RegistrationsPage>({ items: [] });
   const [directorySync, setDirectorySync] = useState<DirectorySync | null>(null);
   const [assignment, setAssignment] = useState<{ account: RegisteredAccount; seller: string } | null>(null);
-  const [access, setAccess] = useState<
-    Record<string, { active: boolean; expiresAt: number }>
-  >({});
   const [search, setSearch] = useState("");
   const [start, setStart] = useState(() => {
       const d = new Date();
@@ -308,6 +310,7 @@ function CommercePanel({
     parent: actor.subject,
     active: true,
   });
+  const [removingMember, setRemovingMember] = useState<Staff | null>(null);
   const [review, setReview] = useState<"sale" | "member" | null>(
       null,
     ),
@@ -331,13 +334,13 @@ function CommercePanel({
   async function loadCustomers() {
     setCustomers(
       await api<Customer[]>(
-        `/v1/admin/commerce/customers?search=${encodeURIComponent(search)}`,
+        `/v1/admin/commerce/customers?includeAccess=true&search=${encodeURIComponent(search)}`,
       ),
     );
     await loadRegistrations();
   }
   async function loadRegistrations(before?: string) {
-    const params = new URLSearchParams({ search, ...(before ? { before } : {}) });
+    const params = new URLSearchParams({ search, includeAccess: "true", ...(before ? { before } : {}) });
     const next = await api<RegistrationsPage>(`/v1/admin/commerce/registrations?${params}`);
     setRegistrations(previous => before ? { ...next, items: [...previous.items, ...next.items] } : next);
     if (actor.role === "SUPERADMIN") setDirectorySync(await api<DirectorySync>("/v1/admin/commerce/registrations/sync"));
@@ -371,6 +374,13 @@ function CommercePanel({
   useEffect(() => {
     void action(load);
   }, [api]);
+  useEffect(() => {
+    if (page !== "customers") return;
+    const refresh = () => { if (!document.hidden) void action(loadCustomers); };
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [api, page, search, busy]);
   function reviewSale() {
     if (
       !sale.customer ||
@@ -389,7 +399,7 @@ function CommercePanel({
       if (review === "sale") {
         await api("/v1/admin/commerce/sales", "POST", sale);
         setSale({ ...sale, id: crypto.randomUUID(), amount: "", note: "" });
-        await loadReport();
+        await Promise.all([loadReport(), loadCustomers()]);
         setNotice(
           "Registro guardado. El usuario debe actualizar el acceso de su cuenta en la app.",
         );
@@ -876,7 +886,7 @@ function CommercePanel({
           <PageHeading
             eyebrow="relaciones que importan"
             title="Clientes y cuentas"
-            description="Identifica a tus clientes y consulta su acceso manual."
+            description="Identifica a tus clientes y consulta la vigencia y el origen de su acceso."
             tone="lilac"
             action={
               <Button
@@ -896,12 +906,13 @@ function CommercePanel({
             {directorySync && !directorySync.configured && <Alert severity="warning">La actualización automática de cuentas todavía no está disponible. Contacta al responsable del panel.</Alert>}
             {directorySync?.error && <Alert severity="warning">No se pudieron actualizar las cuentas. Se conserva el último listado; vuelve a intentar más tarde.</Alert>}
             {directorySync?.configured && <Typography variant="body2">{directorySync.running ? "Actualizando cuentas…" : directorySync.lastSuccess ? `Última actualización: ${dateTime(directorySync.lastSuccess)}` : "Esperando la primera actualización de cuentas…"}</Typography>}
-            <Button disabled={busy} onClick={() => void action(() => loadRegistrations())}>Actualizar registros</Button>
+            <Button disabled={busy} onClick={() => void action(loadCustomers)}>Actualizar registros</Button>
             {registrations.items.length ? <div className="table-wrap"><Table className="data-table" aria-label="Cuentas registradas sin asignar">
-              <TableHead><TableRow>{["Cuenta", "País", "Acciones"].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+              <TableHead><TableRow>{["Cuenta", "País", "Vigencia y origen", "Acciones"].map(label => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
               <TableBody>{registrations.items.map(account => <TableRow key={account.subject}>
-                <TableCell>{account.name || "Cuenta de Conviene"}<br />{account.email}</TableCell>
+                <TableCell>{account.name || "Cuenta de Conviene"}<AccountEmail {...account} /></TableCell>
                 <TableCell>{account.country ?? "Pendiente de confirmar en la app"}</TableCell>
+                <TableCell><CustomerAccessDetails access={account.access} /></TableCell>
                 <TableCell><Button disabled={busy || !account.country} onClick={() => setAssignment({ account, seller: actor.subject })}>Asignar a cartera</Button></TableCell>
               </TableRow>)}</TableBody>
             </Table></div> : <Typography>No hay cuentas pendientes de asignación en este ámbito.</Typography>}
@@ -942,7 +953,7 @@ function CommercePanel({
                       {[
                         "Cliente",
                         "Cuenta de Conviene",
-                        "Acceso manual",
+                        "Vigencia y origen",
                         "Acciones",
                       ].map((h) => (
                         <TableCell key={h}>{h}</TableCell>
@@ -954,10 +965,8 @@ function CommercePanel({
                       <TableRow key={c.id} hover>
                         <TableCell>
                           <span className="table-primary">{c.name}</span>
-                          <span className="table-secondary">
-                            {c.country} ·{" "}
-                            {c.email || c.phone || "Sin contacto adicional"}
-                          </span>
+                          <span className="table-secondary">{c.country}</span>
+                          <AccountEmail {...c} fallback={c.phone || "Sin contacto adicional"} />
                         </TableCell>
                         <TableCell>
                           <span className="table-secondary">
@@ -965,50 +974,7 @@ function CommercePanel({
                           </span>
                         </TableCell>
                         <TableCell>
-                          {access[c.id] ? (
-                            <>
-                              <Status
-                                label={
-                                  access[c.id].active
-                                    ? "Vigente"
-                                    : "Sin acceso vigente"
-                                }
-                                tone={access[c.id].active ? "green" : "pink"}
-                              />
-                              {access[c.id].active && (
-                                <span className="table-secondary">
-                                  Hasta {dateTime(access[c.id].expiresAt)}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span className="table-secondary">
-                              Sin consultar
-                            </span>
-                          )}
-                          <Button
-                            size="small"
-                            sx={{ mt: 1 }}
-                            disabled={busy}
-                            onClick={() =>
-                              void action(async () => {
-                                const value = await api<{
-                                  active: boolean;
-                                  expiresAt: number;
-                                }>(
-                                  "/v1/admin/commerce/customers/" +
-                                    c.id +
-                                    "/access",
-                                );
-                                setAccess((previous) => ({
-                                  ...previous,
-                                  [c.id]: value,
-                                }));
-                              })
-                            }
-                          >
-                            Consultar vigencia
-                          </Button>
+                          <CustomerAccessDetails access={c.access} />
                         </TableCell>
                         <TableCell>
                           <Button
@@ -1040,8 +1006,8 @@ function CommercePanel({
             )}
           </Panel>
           <p className="quiet-note">
-            La vigencia corresponde al acceso manual. Las compras en la tienda
-            se verifican por separado.
+            La vigencia se consulta automáticamente. Las ventas y regalos del admin
+            y las compras vinculadas de Google Play conservan su origen y sus fechas.
           </p>
         </>
       )}
@@ -1130,6 +1096,14 @@ function CommercePanel({
                           >
                             {m.active ? "Desactivar" : "Reactivar"}
                           </Button>
+                          <Button
+                            disabled={busy || m.subject === actor.subject}
+                            size="small"
+                            color="error"
+                            onClick={() => { setError(""); setRemovingMember(m); }}
+                          >
+                            Eliminar
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1180,7 +1154,7 @@ function CommercePanel({
             </Alert>
             {saleOpen && <SalesCustomerPicker api={api} actor={actor} disabled={busy}
               onSelect={customer => {
-                if(customer) setCustomers(old => [customer,...old.filter(c => c.id !== customer.id)]);
+                if(customer) setCustomers(old => [{ ...customer, access: customer.access ?? old.find(c => c.id === customer.id)?.access },...old.filter(c => c.id !== customer.id)]);
                 setSale(old => ({ ...old, customer: customer?.id ?? "", currency: customer?.country === "CL" ? "CLP" : "MXN" }));
               }} onInvited={() => setInvitationRevision(v => v + 1)} />}
             <Stack
@@ -1265,7 +1239,8 @@ function CommercePanel({
         <DialogTitle>Asignar cuenta a una cartera</DialogTitle>
         <DialogContent>
           {error && <Alert severity="error">{error}</Alert>}
-          <Typography sx={{ mb: 2 }}>{assignment?.account.name || assignment?.account.email || "Cuenta de Conviene"} · {assignment?.account.country}</Typography>
+          <Typography sx={{ mb: 2 }}>{assignment?.account.name || assignment?.account.displayEmail || assignment?.account.email || "Cuenta de Conviene"} · {assignment?.account.country}</Typography>
+          {assignment && <Box sx={{ mb: 2 }}><AccountEmail {...assignment.account} /></Box>}
           <TextField select fullWidth label="Responsable comercial" value={assignment?.seller ?? ""} disabled={busy} onChange={event => setAssignment(value => value ? { ...value, seller: event.target.value } : null)}>
             <MenuItem value={actor.subject}>Mi cartera</MenuItem>
             {team.filter(member => member.active && member.country === assignment?.account.country && member.subject !== actor.subject).map(member => <MenuItem key={member.subject} value={member.subject}>{member.name} · {roleNames[member.role as keyof typeof roleNames] ?? member.role}</MenuItem>)}
@@ -1353,6 +1328,24 @@ function CommercePanel({
               Anular registro
             </Button>
           )}
+        </DialogActions>
+      </Dialog>
+      <Dialog open={removingMember !== null} onClose={() => { if (!busy) setRemovingMember(null); }} fullWidth maxWidth="sm">
+        <DialogTitle>Eliminar miembro del equipo</DialogTitle>
+        <DialogContent>
+          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+          <Typography sx={{ mb: 2 }}>¿Eliminar a {removingMember?.name} del equipo?</Typography>
+          <Typography sx={{ mb: 2 }}>Dejará de aparecer en el equipo y perderá el acceso comercial. Su cuenta de Conviene, clientes, ventas y días concedidos se conservarán.</Typography>
+          {removingMember?.role === "LEADER" && <Alert severity="info">Para eliminar a un líder, primero elimina a los miembros que tenga a cargo, incluso si están desactivados.</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setRemovingMember(null)}>Cancelar</Button>
+          <Button color="error" disabled={busy || !removingMember} onClick={() => void action(async () => {
+            await api(`/v1/admin/commerce/team/${encodeURIComponent(removingMember!.subject)}`, "DELETE");
+            setRemovingMember(null);
+            setTeam(await api<Staff[]>("/v1/admin/commerce/team"));
+            setNotice("Miembro eliminado del equipo. Se conservaron su cuenta y el historial comercial.");
+          })}>Eliminar miembro</Button>
         </DialogActions>
       </Dialog>
       <Dialog
@@ -1451,7 +1444,7 @@ function CommercePanel({
                 );
                 setVoiding(null);
                 setSelectedSale(null);
-                await loadReport();
+                await Promise.all([loadReport(), loadCustomers()]);
               })
             }
           >

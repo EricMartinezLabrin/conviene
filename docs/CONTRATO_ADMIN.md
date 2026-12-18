@@ -19,6 +19,14 @@ Todas las rutas siguientes requieren `Authorization: Bearer <JWT de Clerk>`. Los
 
 La excepción del vendedor directo permite consultar ventas del superadmin, pero no anularlas ni administrar equipos. Un líder puede crear/desactivar sus vendedores; solo el superadmin crea líderes o vendedores directos. No se permite cambiar rango, país ni superior de una asignación existente desde la API: una reasignación requiere un procedimiento deliberado. Desactivar al líder bloquea el acceso comercial de su equipo.
 
+**Tu equipo → Eliminar** retira al miembro del listado y revoca su acceso comercial tras una confirmación. Un líder solo puede eliminar vendedores de su propio equipo y país; el superadmin puede eliminar miembros de cualquier equipo. No se permite eliminar el acceso propio ni cuentas configuradas como administradores generales. Un líder con miembros a cargo no se puede eliminar hasta retirar a todos, incluidos los desactivados. Se conservan la cuenta de la app, perfiles, clientes, ventas, concesiones y auditoría.
+
+La eliminación guarda una baja interna (`deleted_at`, `active=false`) para conservar la jerarquía histórica. No se puede reactivar con una solicitud antigua de guardar miembro. Para agregarlo nuevamente, usar **Invitar miembro → La persona ya tiene una cuenta en Conviene** con su correo verificado y la misma asignación original; no se permite cambiar rango, país o superior mediante eliminar/agregar. Las invitaciones pendientes no pueden otorgar permisos desde un remitente eliminado. La baja y las altas de equipo se serializan para evitar que se elimine un líder a la vez que se crea un vendedor a su cargo.
+
+Para desplegar esta función, respaldar la base y desplegar primero el servidor, que aplicará `V12__removed_team_members.sql`, y después el admin. No requiere una actualización Android. No se han eliminado miembros ni aplicado migraciones en producción desde las pruebas locales. Si se revierte el admin, conservar el servidor nuevo: una versión anterior del servidor no interpreta las bajas y podría volver a mostrar esos miembros desactivados o permitir reactivarlos. No borrar la columna ni los registros de baja para revertir una interfaz.
+
+Validación local: eliminación autorizada e idempotente, rechazo de vendedores y equipos ajenos, protección del acceso propio, líderes con miembros inactivos, concurrencia con altas, auditoría, preservación de datos y restauración sin cambiar jerarquía. Interfaz con datos simulados: confirmar/cancelar, eliminar activos y desactivados, conservar el diálogo ante errores y mantener desactivar/reactivar. Capturas: [escritorio](images/admin-team-removal-desktop.png) y [móvil](images/admin-team-removal-mobile.png). Estas comprobaciones no acreditan un despliegue ni eliminaciones reales.
+
 La pertenencia comercial y las ventas se guardan al registrarlas. Los líderes pueden consultar clientes y su acceso manual en su país, además de su cartera histórica; esta consulta no permite registrar ventas para clientes de otro equipo ni consultar sus ventas históricas. La auditoría comercial completa es exclusiva del superadmin. Las cuentas `viewer` anteriores conservan solo sus permisos estadísticos, sin acceso a ventas.
 
 ## Registro automático de cuentas
@@ -76,6 +84,7 @@ El apartado **Estadísticas de ventas** está disponible para superadmins y líd
 | --- | --- | --- |
 | GET | `/v1/admin/commerce/me` | Rango, país, superior y tipo de superior |
 | GET / PUT | `/v1/admin/commerce/team` | Listar / crear o activar-desactivar miembros dentro del alcance |
+| DELETE | `/v1/admin/commerce/team/{subject}` | Eliminar miembro del equipo autorizado; baja idempotente y auditada, sin borrar cuenta ni historial |
 | POST | `/v1/admin/commerce/team/existing` | Agregar cuenta existente: `email`, `role`, `country`, `parent`; sin cambios de cartera |
 | POST | `/v1/admin/commerce/sales/customer` | Resolver correo exacto para vender; devuelve ficha mínima sin teléfono, o `SALES_EMAIL_NOT_FOUND` |
 | GET | `/v1/admin/commerce/sales/statistics?from=...&until=...&country=MX&seller=...&ignoreMine=true` | Totales y serie diaria; solo superadmin/líder, con alcance por país exigido en servidor |

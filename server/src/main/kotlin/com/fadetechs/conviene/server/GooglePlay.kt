@@ -16,7 +16,14 @@ import java.time.Instant
 private val json = Json { ignoreUnknownKeys = true }
 const val PRODUCT = "conviene_premium"
 
-data class VerifiedPurchase(val entitlement: Entitlement, val product: String, val needsAcknowledgement: Boolean)
+data class VerifiedPurchase(val entitlement: Entitlement, val product: String, val needsAcknowledgement: Boolean,
+    val accountHash: String? = null, val kind: String = "UNKNOWN", val promotion: Boolean = false, val testPurchase: Boolean = false) {
+    fun forAccount(subject: String): VerifiedPurchase {
+        val expected = PurchaseStore.hash(subject)
+        if (accountHash != null && accountHash != expected) throw MarketFailure(409, "PURCHASE_ACCOUNT_CONFLICT")
+        return copy(accountHash = expected)
+    }
+}
 
 object SubscriptionPolicy {
     fun parse(body: String, now: Long): VerifiedPurchase {
@@ -26,8 +33,20 @@ object SubscriptionPolicy {
         require(matching.isNotEmpty()) { "Unexpected subscription product" }
         val expiry = matching.mapNotNull { it["expiryTime"]?.jsonPrimitive?.content?.let { time -> runCatching { Instant.parse(time).toEpochMilli() }.getOrNull() } }.maxOrNull() ?: 0L
         val active = state in setOf("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED") && expiry > now
+        val current = matching.maxByOrNull { item -> item["expiryTime"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L }!!
+        val phase = current["offerPhase"] as? JsonObject
+        val kind = when {
+            phase?.get("freeTrial") is JsonObject -> "TRIAL"
+            phase?.get("basePrice") is JsonObject || phase?.get("introductoryPrice") is JsonObject -> "SALE"
+            else -> "UNKNOWN"
+        }
+        val accountHash = (root["externalAccountIdentifiers"] as? JsonObject)
+            ?.get("obfuscatedExternalAccountId")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
         return VerifiedPurchase(Entitlement(active, expiry, now, state), PRODUCT,
-            active && root["acknowledgementState"]?.jsonPrimitive?.content == "ACKNOWLEDGEMENT_STATE_PENDING")
+            active && root["acknowledgementState"]?.jsonPrimitive?.content == "ACKNOWLEDGEMENT_STATE_PENDING",
+            accountHash, kind, (current["signupPromotion"] as? JsonObject)?.let { it["oneTimeCode"] is JsonObject || it["vanityCode"] is JsonObject } == true,
+            root["testPurchase"] is JsonObject)
     }
 }
 

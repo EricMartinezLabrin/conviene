@@ -7,11 +7,17 @@ import java.sql.Connection
 import java.sql.ResultSet
 import java.util.UUID
 
-@Serializable data class StaffMember(val subject: String, val name: String, val role: String, val country: Country, val parent: String, val active: Boolean = true, val usesApp: Boolean = false)
+@Serializable data class StaffMember(val subject: String, val name: String, val role: String, val country: Country, val parent: String, val active: Boolean = true, val usesApp: Boolean = false, val deletedAt: Long? = null)
 @Serializable data class CommerceActor(val subject: String, val role: String, val country: Country? = null, val parent: String? = null, val parentRole: String? = null)
 @Serializable data class CustomerInput(val id: String, val subject: String, val name: String, val country: Country, val email: String = "", val phone: String = "")
-@Serializable data class Customer(val id: String, val subject: String, val name: String, val country: Country, val email: String, val phone: String, val seller: String)
-@Serializable data class RegisteredAccount(val subject: String, val name: String, val email: String, val country: Country?, val createdAt: Long)
+@Serializable data class Customer(val id: String, val subject: String, val name: String, val country: Country, val email: String, val phone: String, val seller: String,
+    val access: CustomerAccess? = null, val displayEmail: String = email, val emailVerified: Boolean? = null)
+@Serializable data class AccessSource(val source: String, val kind: String, val active: Boolean, val startsAt: Long, val expiresAt: Long,
+    val verifiedAt: Long, val promotion: Boolean = false, val testPurchase: Boolean = false)
+@Serializable data class CustomerAccess(val active: Boolean, val expiresAt: Long, val verifiedAt: Long,
+    val sources: List<AccessSource>, val playStatus: String)
+@Serializable data class RegisteredAccount(val subject: String, val name: String, val email: String, val country: Country?, val createdAt: Long,
+    val displayEmail: String = email, val emailVerified: Boolean = email.isNotBlank() && email.equals(displayEmail,ignoreCase=true), val access: CustomerAccess? = null)
 @Serializable data class RegisteredAccountsPage(val items: List<RegisteredAccount>, val nextBefore: String? = null)
 @Serializable data class AssignAccount(val seller: String)
 @Serializable data class EmailLookup(val email: String)
@@ -26,11 +32,11 @@ import java.util.UUID
 @Serializable data class CommerceAudit(val id: Long, val actor: String, val action: String, val resource: String, val createdAt: Long)
 
 /** Historical ownership is recorded on each row. Moving a person never transfers past clients or money. */
-class CommerceStore(private val store: MarketStore, private val adminSubjects: Set<String> = emptySet()) {
+class CommerceStore(private val store: MarketStore, private val adminSubjects: Set<String> = emptySet(), private val purchases: PurchaseStore? = null) {
     internal fun syncAccount(value: ClerkAccount) = store.transaction { c ->
         lockCustomer(c,value.subject)
-        c.prepareStatement("INSERT INTO market.registered_accounts(subject,name,email,created_at,synced_at) VALUES (?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET name=EXCLUDED.name,email=EXCLUDED.email,synced_at=EXCLUDED.synced_at").use { s ->
-            s.setString(1,value.subject); s.setString(2,value.name); s.setString(3,value.email); s.setLong(4,value.createdAt); s.setLong(5,System.currentTimeMillis()); s.executeUpdate()
+        c.prepareStatement("INSERT INTO market.registered_accounts(subject,name,email,created_at,synced_at,display_email) VALUES (?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET name=EXCLUDED.name,email=EXCLUDED.email,synced_at=EXCLUDED.synced_at,display_email=EXCLUDED.display_email").use { s ->
+            s.setString(1,value.subject); s.setString(2,value.name); s.setString(3,value.email); s.setLong(4,value.createdAt); s.setLong(5,System.currentTimeMillis()); s.setString(6,value.displayEmail); s.executeUpdate()
         }
         // Refresh contact details without changing historical ownership, country or sales.
         c.prepareStatement("UPDATE market.customers SET name=?,email=? WHERE subject=?").use { s ->
@@ -51,15 +57,20 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         val scope = if(who.role == "SUPERADMIN") "TRUE" else "a.country=?"
         val cursor = before?.split(':',limit=2)
         require(cursor == null || cursor.size == 2 && cursor[0].toLongOrNull() != null && cursor[1].matches(Regex("user_[A-Za-z0-9]{1,190}")))
-        c.prepareStatement("SELECT a.* FROM market.registered_accounts a WHERE $scope AND (a.app_registered_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM market.staff t WHERE t.subject=a.subject)) AND NOT EXISTS (SELECT 1 FROM market.customers c WHERE c.subject=a.subject) AND (position(lower(?) in lower(a.name))>0 OR position(lower(?) in lower(a.email))>0 OR a.subject=?) ${if(cursor!=null) "AND (a.created_at,a.subject)<(?,?)" else ""} ORDER BY a.created_at DESC,a.subject DESC LIMIT 101").use { s ->
+        c.prepareStatement("SELECT a.* FROM market.registered_accounts a WHERE $scope AND (a.app_registered_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM market.staff t WHERE t.subject=a.subject)) AND NOT EXISTS (SELECT 1 FROM market.customers c WHERE c.subject=a.subject) AND (position(lower(?) in lower(a.name))>0 OR position(lower(?) in lower(a.email))>0 OR position(lower(?) in lower(a.display_email))>0 OR a.subject=?) ${if(cursor!=null) "AND (a.created_at,a.subject)<(?,?)" else ""} ORDER BY a.created_at DESC,a.subject DESC LIMIT 101").use { s ->
             var i=1
             if(who.role != "SUPERADMIN") s.setString(i++,who.country!!.name)
-            repeat(2) { s.setString(i++,search.trim()) }; s.setString(i++,search.trim())
+            repeat(3) { s.setString(i++,search.trim()) }; s.setString(i++,search.trim())
             if(cursor!=null) { s.setLong(i++,cursor[0].toLong()); s.setString(i,cursor[1]) }
-            val rows=s.executeQuery().use { r -> buildList { while(r.next()) add(RegisteredAccount(r.getString("subject"),r.getString("name"),r.getString("email"),r.getString("country")?.let(Country::valueOf),r.getLong("created_at"))) } }
+            val rows=s.executeQuery().use { r -> buildList { while(r.next()) add(registeredAccount(r)) } }
             val items=rows.take(100)
             RegisteredAccountsPage(items,if(rows.size>100) items.last().let { "${it.createdAt}:${it.subject}" } else null)
         }
+    }
+    fun registeredAccountsWithAccess(principal: MarketPrincipal, search: String = "", before: String? = null): RegisteredAccountsPage {
+        val page = registeredAccounts(principal,search,before)
+        val access = accessForSubjects(page.items.map { it.subject })
+        return page.copy(items=page.items.map { it.copy(access=access.getValue(it.subject)) })
     }
     fun assignAccount(principal: MarketPrincipal, account: String, seller: String): Customer = store.transaction { c ->
         subject(account); subject(seller)
@@ -75,7 +86,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         val profile=c.prepareStatement("SELECT * FROM market.registered_accounts WHERE subject=? FOR UPDATE").use { s ->
             s.setString(1,account); s.executeQuery().use { r ->
                 if(!r.next()) throw MarketFailure(404,"ACCOUNT_NOT_FOUND")
-                RegisteredAccount(account,r.getString("name"),r.getString("email"),r.getString("country")?.let(Country::valueOf),r.getLong("created_at"))
+                registeredAccount(r)
             }
         }
         val country=profile.country ?: throw MarketFailure(409,"COUNTRY_CONFIRMATION_REQUIRED")
@@ -85,7 +96,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
                 if(r.next()) {
                     val existing=customer(r)
                     if(existing.seller!=seller || r.next()) throw MarketFailure(409,"ACCOUNT_ALREADY_ASSIGNED")
-                    return@transaction existing
+                    return@transaction existing.copy(displayEmail=profile.displayEmail,emailVerified=profile.emailVerified)
                 }
             }
         }
@@ -94,8 +105,11 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
             s.setObject(1,id); s.setString(2,account); s.setString(3,profile.name.ifBlank { "Cuenta de Conviene" }); s.setString(4,profile.email); s.setString(5,country.name); s.setString(6,seller); s.setString(7,owner.first); s.setString(8,owner.second); s.setLong(9,System.currentTimeMillis()); s.executeUpdate()
         }
         audit(c,who,"ACCOUNT_ASSIGNED",account)
-        Customer(id.toString(),account,profile.name.ifBlank { "Cuenta de Conviene" },country,profile.email,"",seller)
+        Customer(id.toString(),account,profile.name.ifBlank { "Cuenta de Conviene" },country,profile.email,"",seller,
+            displayEmail=profile.displayEmail,emailVerified=profile.emailVerified)
     }
+    private fun registeredAccount(r: ResultSet) = RegisteredAccount(r.getString("subject"),r.getString("name"),r.getString("email"),
+        r.getString("country")?.let(Country::valueOf),r.getLong("created_at"),r.getString("display_email").ifBlank { r.getString("email") })
     private fun invitation(r: ResultSet): RegistrationInvitation = RegistrationInvitation(
         r.getObject("id").toString(), r.getString("email"), r.getString("name"), Country.valueOf(r.getString("country")),
         r.getString("kind"), r.getString("status"), r.getLong("created_at"), (r.getObject("expires_at") as? Number)?.toLong()
@@ -211,8 +225,8 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
             s.setLong(1,before);s.executeQuery().use { r -> buildList {while(r.next())add(CommerceAudit(r.getLong("id"),r.getString("actor"),r.getString("action"),r.getString("resource"),r.getLong("created_at"))) } }
         }
     }
-    private fun staff(c: Connection, subject: String): StaffMember? = c.prepareStatement("SELECT * FROM market.staff WHERE subject=?").use { s ->
-        s.setString(1, subject); s.executeQuery().use { r -> if (r.next()) StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active")) else null }
+    private fun staff(c: Connection, subject: String, includeDeleted: Boolean = false): StaffMember? = c.prepareStatement("SELECT * FROM market.staff WHERE subject=?${if (includeDeleted) "" else " AND deleted_at IS NULL"}").use { s ->
+        s.setString(1, subject); s.executeQuery().use { r -> if (r.next()) StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"), deletedAt=(r.getObject("deleted_at") as? Number)?.toLong()) else null }
     }
     private fun actor(c: Connection, principal: MarketPrincipal): CommerceActor {
         if (principal.role == "admin") return CommerceActor(principal.subject, "SUPERADMIN")
@@ -255,12 +269,30 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
     fun team(principal: MarketPrincipal): List<StaffMember> = store.transaction(true) { c ->
         val who = actor(c, principal)
         if (who.role == "SELLER") return@transaction emptyList()
-        c.prepareStatement("SELECT t.*,EXISTS (SELECT 1 FROM market.registered_accounts a WHERE a.subject=t.subject AND a.app_registered_at IS NOT NULL) AS uses_app FROM market.staff t" + if (who.role == "SUPERADMIN") " ORDER BY name" else " WHERE parent=? ORDER BY name").use { s ->
+        c.prepareStatement("SELECT t.*,EXISTS (SELECT 1 FROM market.registered_accounts a WHERE a.subject=t.subject AND a.app_registered_at IS NOT NULL) AS uses_app FROM market.staff t WHERE t.deleted_at IS NULL" + if (who.role == "SUPERADMIN") " ORDER BY name" else " AND parent=? ORDER BY name").use { s ->
             if (who.role != "SUPERADMIN") s.setString(1, who.subject)
             s.executeQuery().use { r -> buildList { while (r.next()) add(StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"), r.getBoolean("uses_app"))) } }
         }
     }
     fun saveStaff(principal: MarketPrincipal, value: StaffMember): StaffMember = store.transaction { c -> saveStaff(c, principal, value) }
+    // Team mutations are rare. One transaction lock keeps parent removal and child creation consistent.
+    private fun lockTeam(c: Connection) { c.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(54,0)") } }
+    fun removeStaff(principal: MarketPrincipal, target: String): Unit = store.transaction { c ->
+        subject(target); lockTeam(c)
+        val who = actor(c,principal)
+        if (who.role == "SELLER") throw MarketFailure(403,"TEAM_SCOPE_REQUIRED")
+        if (target == who.subject || target in adminSubjects) throw MarketFailure(403,"MEMBER_REMOVAL_FORBIDDEN")
+        val member = staff(c,target,includeDeleted=true) ?: throw MarketFailure(404,"MEMBER_NOT_FOUND")
+        if (who.role != "SUPERADMIN" && (member.parent != who.subject || member.role != "SELLER" || member.country != who.country)) throw MarketFailure(403,"TEAM_SCOPE_REQUIRED")
+        if (member.deletedAt != null) return@transaction
+        c.prepareStatement("SELECT 1 FROM market.staff WHERE parent=? AND deleted_at IS NULL LIMIT 1").use { s ->
+            s.setString(1,target); s.executeQuery().use { if (it.next()) throw MarketFailure(409,"TEAM_HAS_MEMBERS") }
+        }
+        c.prepareStatement("UPDATE market.staff SET active=false,deleted_at=? WHERE subject=?").use { s ->
+            s.setLong(1,System.currentTimeMillis()); s.setString(2,target); s.executeUpdate()
+        }
+        audit(c,who,"MEMBER_REMOVED",target)
+    }
     fun addExistingStaff(principal: MarketPrincipal, input: ExistingStaffInput): StaffMember = store.transaction { c ->
         val who = actor(c, principal)
         if (who.role == "SELLER") throw MarketFailure(403,"TEAM_SCOPE_REQUIRED")
@@ -279,7 +311,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         if (old != null && !old.active) throw MarketFailure(409,"STAFF_DISABLED")
         if (old != null && (old.role != input.role || old.country != input.country || old.parent != input.parent))
             throw MarketFailure(409,"ASSIGNMENT_IMMUTABLE")
-        saveStaff(c,principal,StaffMember(account.first,account.second,input.role,input.country,input.parent,old?.active ?: true))
+        saveStaff(c,principal,StaffMember(account.first,account.second,input.role,input.country,input.parent,old?.active ?: true),restoreRemoved=true)
     }
     private fun normalizedEmail(value: String): String {
         val email = value.trim().lowercase(java.util.Locale.ROOT)
@@ -302,7 +334,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         val account = c.prepareStatement("SELECT * FROM market.registered_accounts WHERE lower(email)=? LIMIT 2").use { s ->
             s.setString(1,email); s.executeQuery().use { r ->
                 if (!r.next()) return@transaction null
-                val result = RegisteredAccount(r.getString("subject"),r.getString("name"),r.getString("email"),r.getString("country")?.let(Country::valueOf),r.getLong("created_at"))
+                val result = registeredAccount(r)
                 if (r.next()) throw MarketFailure(409,"ACCOUNT_EMAIL_AMBIGUOUS")
                 result
             }
@@ -321,25 +353,28 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         }
         saveCustomer(c,principal,CustomerInput(UUID.randomUUID().toString(),account.subject,account.name,country,email))
     }
-    private fun saveStaff(c: Connection, principal: MarketPrincipal, value: StaffMember): StaffMember = run {
+    private fun saveStaff(c: Connection, principal: MarketPrincipal, value: StaffMember, restoreRemoved: Boolean = false): StaffMember = run {
+        lockTeam(c)
         val who = actor(c, principal); subject(value.subject); subject(value.parent)
+        require(value.deletedAt == null)
         require(value.name.isNotBlank() && value.name.length <= 120 && value.subject != value.parent)
         require(value.role in setOf("LEADER", "SELLER"))
         if (who.role == "SELLER" || who.role == "LEADER" && (value.role != "SELLER" || value.parent != who.subject || value.country != who.country)) throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
-        val old = staff(c, value.subject)
+        val old = staff(c, value.subject, includeDeleted=true)
+        if (old?.deletedAt != null && !restoreRemoved) throw MarketFailure(409,"STAFF_REMOVED")
         if (old != null && who.role != "SUPERADMIN" && old.parent != who.subject) throw MarketFailure(403, "TEAM_SCOPE_REQUIRED")
         // Assignments are immutable; changing them requires a deliberate migration of ownership.
         if (old != null && (old.role != value.role || old.country != value.country || old.parent != value.parent)) throw MarketFailure(409, "ASSIGNMENT_IMMUTABLE")
-        if (value.role == "LEADER") require(who.role == "SUPERADMIN" && (old != null || value.parent == who.subject))
-        else if (old == null && (value.parent != who.subject || who.role != "SUPERADMIN")) {
+        if (value.role == "LEADER") require(who.role == "SUPERADMIN" && ((old != null && old.deletedAt == null) || value.parent == who.subject))
+        else if ((old == null || old.deletedAt != null) && (value.parent != who.subject || who.role != "SUPERADMIN")) {
             val parent = staff(c, value.parent) ?: throw MarketFailure(400, "LEADER_REQUIRED")
             require(parent.role == "LEADER" && parent.active && parent.country == value.country)
         }
         if (value.subject == principal.subject) throw MarketFailure(400, "SELF_ASSIGNMENT_FORBIDDEN")
-        c.prepareStatement("INSERT INTO market.staff(subject,name,role,country,parent,active) VALUES (?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET name=EXCLUDED.name,active=EXCLUDED.active").use { s ->
+        c.prepareStatement("INSERT INTO market.staff(subject,name,role,country,parent,active) VALUES (?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET name=EXCLUDED.name,active=EXCLUDED.active,deleted_at=NULL").use { s ->
             s.setString(1, value.subject); s.setString(2, value.name); s.setString(3, value.role); s.setString(4, value.country.name); s.setString(5, value.parent); s.setBoolean(6, value.active); s.executeUpdate()
         }
-        audit(c, who, "STAFF", value.subject); value
+        audit(c, who, if (old?.deletedAt != null) "MEMBER_RESTORED" else "STAFF", value.subject); value
     }
     private fun customer(r: ResultSet) = Customer(r.getString("id"), r.getString("subject"), r.getString("name"), Country.valueOf(r.getString("country")), r.getString("email"), r.getString("phone"), r.getString("seller"))
     private fun customerScope(who: CommerceActor, countryVisibility: Boolean = false): Pair<String, List<String>> {
@@ -347,7 +382,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         if(countryVisibility && who.role == "LEADER") return "(c.country=? OR ${own.first} OR EXISTS (SELECT 1 FROM market.sales s WHERE s.customer=c.id AND ${sales.first}))" to listOf(who.country!!.name) + own.second + sales.second
         return "(${own.first} OR EXISTS (SELECT 1 FROM market.sales s WHERE s.customer=c.id AND ${sales.first}))" to own.second + sales.second
     }
-    fun customerAccess(principal: MarketPrincipal, id: String): Entitlement {
+    fun customerAccess(principal: MarketPrincipal, id: String): CustomerAccess {
         val subject = store.transaction(true) { c ->
             val scope=customerScope(actor(c,principal),true)
             c.prepareStatement("SELECT c.subject FROM market.customers c WHERE c.id=? AND ${scope.first}").use { s ->
@@ -355,15 +390,52 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
                 s.executeQuery().use { r -> if(!r.next())throw MarketFailure(404,"CUSTOMER_NOT_FOUND");r.getString(1) }
             }
         }
-        return entitlement(subject)
+        return accessForSubjects(listOf(subject)).getValue(subject)
+    }
+    fun customersWithAccess(principal: MarketPrincipal, search: String = ""): List<Customer> {
+        val customers = customers(principal, search)
+        val access = accessForSubjects(customers.map { it.subject }.distinct())
+        return customers.map { it.copy(access = access.getValue(it.subject)) }
+    }
+    private fun accessForSubjects(subjects: List<String>): Map<String, CustomerAccess> {
+        if (subjects.isEmpty()) return emptyMap()
+        val now = System.currentTimeMillis()
+        val manual = store.transaction(true) { c ->
+            c.prepareStatement("SELECT c.subject,s.method,s.starts_at,s.expires_at FROM market.sales s JOIN market.customers c ON c.id=s.customer WHERE c.subject=ANY(?) AND s.voided_at IS NULL AND s.expires_at>? ORDER BY s.starts_at,s.expires_at").use { s ->
+                s.setArray(1, c.createArrayOf("text", subjects.toTypedArray())); s.setLong(2, now)
+                s.executeQuery().use { r ->
+                    val result = mutableMapOf<String, MutableList<AccessSource>>()
+                    while (r.next()) result.getOrPut(r.getString(1)) { mutableListOf() }.add(AccessSource("ADMIN", if (r.getString(2) == "GIFT") "GIFT" else "SALE",
+                        r.getLong(3) <= now, r.getLong(3), r.getLong(4), now))
+                    result
+                }
+            }
+        }
+        val play = purchases?.accountSources(subjects).orEmpty()
+        return subjects.associateWith { subject ->
+            val grants = manual[subject].orEmpty()
+            var manualExpiry = now
+            for (grant in grants) {
+                if (grant.startsAt > manualExpiry) break
+                manualExpiry = maxOf(manualExpiry, grant.expiresAt)
+            }
+            val sources = grants + play[subject].orEmpty()
+            val expiry = maxOf(manualExpiry, play[subject].orEmpty().filter { it.active }.maxOfOrNull { it.expiresAt } ?: 0)
+            CustomerAccess(expiry > now, if (expiry > now) expiry else 0, now, sources,
+                if (purchases == null) "UNAVAILABLE" else if (play[subject].isNullOrEmpty()) "NO_LINKED_PURCHASE" else "RECORDED")
+        }
     }
     fun customers(principal: MarketPrincipal, search: String = ""): List<Customer> = store.transaction(true) { c ->
         require(search.length <= 120)
         val who = actor(c, principal); val scope = customerScope(who,true)
         val query = search.trim()
-        c.prepareStatement("SELECT c.* FROM market.customers c WHERE ${scope.first} AND (position(lower(?) in lower(c.name))>0 OR position(lower(?) in lower(c.email))>0 OR c.subject=?) ORDER BY c.created_at DESC LIMIT 100").use { s ->
-            var index = 1; scope.second.forEach { s.setString(index++, it) }; s.setString(index++, query); s.setString(index++, query); s.setString(index, query)
-            s.executeQuery().use { r -> buildList { while (r.next()) add(customer(r)) } }
+        c.prepareStatement("SELECT c.*,a.display_email AS directory_email,a.email AS verified_email,a.synced_at AS directory_synced_at FROM market.customers c LEFT JOIN market.registered_accounts a ON a.subject=c.subject WHERE ${scope.first} AND (position(lower(?) in lower(c.name))>0 OR position(lower(?) in lower(c.email))>0 OR position(lower(?) in lower(a.display_email))>0 OR c.subject=?) ORDER BY c.created_at DESC LIMIT 100").use { s ->
+            var index = 1; scope.second.forEach { s.setString(index++, it) }; repeat(3) { s.setString(index++,query) }; s.setString(index, query)
+            s.executeQuery().use { r -> buildList { while (r.next()) {
+                val display = r.getString("directory_email").orEmpty().ifBlank { r.getString("email") }
+                val verified = if (r.getLong("directory_synced_at") > 0 && display.isNotBlank()) display.equals(r.getString("verified_email"),ignoreCase=true) else null
+                add(customer(r).copy(displayEmail=display,emailVerified=verified))
+            } } }
         }
     }
     fun saveCustomer(principal: MarketPrincipal, input: CustomerInput): Customer = store.transaction { c -> saveCustomer(c, principal, input) }

@@ -50,7 +50,8 @@ class RateLimit {
 
 fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
     save: suspend (String, VerifiedPurchase, String?) -> Entitlement,
-    authenticate: (String?) -> Boolean, packageName: String, billingEnabled: Boolean = true) {
+    authenticate: (String?) -> Boolean, packageName: String, billingEnabled: Boolean = true,
+    authenticateAccount: ((String?) -> MarketPrincipal)? = null) {
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults=true }) }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
@@ -74,7 +75,10 @@ fun Application.subscriptionApi(verify: suspend (String) -> VerifiedPurchase,
             val body = call.boundedBody(16_384)
             val request = Json.decodeFromString<PurchaseRequest>(body)
             require(request.productId == PRODUCT && request.purchaseToken.length in 10..8192)
-            call.respond(save(request.purchaseToken, verify(request.purchaseToken), null))
+            val header = call.request.headers[HttpHeaders.Authorization]
+            val account = if (header != null && authenticateAccount != null) authenticateAccount(header) else null
+            val purchase = verify(request.purchaseToken)
+            call.respond(save(request.purchaseToken, account?.let { purchase.forAccount(it.subject) } ?: purchase, null))
         }
         post("/v1/google/rtdn") {
             if(!billingEnabled) { call.respond(HttpStatusCode.ServiceUnavailable,ApiError("BILLING_DISABLED"));return@post }
@@ -122,12 +126,12 @@ fun main() {
     val store = if(billingEnabled) PurchaseStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD")).also {it.initialize()} else null
     val market = ids?.let {MarketStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD"),it).also { db->db.initialize() }}
     val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
-    val commerce=market?.let { CommerceStore(it, envSet("CLERK_ADMIN_SUBJECTS")) }
+    val commerce=market?.let { CommerceStore(it, envSet("CLERK_ADMIN_SUBJECTS"), store) }
     val directory=commerce?.let { db -> directoryKey?.let { key ->
         ClerkDirectory(key,db).also { it.start() }
     } }
     val server = embeddedServer(Netty, port = port, host = host) {
-        subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled)
+        subscriptionApi({token->checkNotNull(play).verify(token)}, {token,purchase,message->checkNotNull(store).save(token,purchase,message)}, {header->auth?.accepts(header)==true}, packageName, billingEnabled, clerk?.let { it::authenticate })
         appUpdateApi(appRelease)
         playCatalogApi(play?.let { PlayCatalog(it::catalogRequest) }, clerk?.let { it::authenticate })
         if(market!=null && clerk!=null) {

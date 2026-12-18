@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ClerkAccount(val subject: String, val name: String, val email: String, val createdAt: Long,
-    val invitationId: String? = null, val verifiedEmails: List<String> = listOf(email))
+    val invitationId: String? = null, val verifiedEmails: List<String> = listOf(email), val displayEmail: String = email)
+internal class DirectoryProfileFailure(val field: String) : IllegalArgumentException("Invalid directory profile field")
 @Serializable data class DirectorySyncStatus(val configured: Boolean, val running: Boolean = false, val lastSuccess: Long? = null, val error: String? = null)
 
 /** Clerk directory and official invitations. Credentials, invitation URLs and provider bodies never enter logs or HTTP errors. */
@@ -104,8 +105,8 @@ class ClerkDirectory(private val secret: String, private val commerce: CommerceS
         } catch (e: Exception) {
             error = "CLERK_DIRECTORY_UNAVAILABLE"
             val sqlState = (e as? SQLException)?.sqlState?.takeIf { it.matches(Regex("[A-Z0-9]{5}")) }
-            logger.warn("Clerk directory sync failed: stage={} offset={} processed={} failureType={} sqlState={}",
-                stage, offset, processed, e.javaClass.simpleName, sqlState ?: "none")
+            logger.warn("Clerk directory sync failed: stage={} offset={} processed={} failureType={} sqlState={} profileField={}",
+                stage, offset, processed, e.javaClass.simpleName, sqlState ?: "none", (e as? DirectoryProfileFailure)?.field ?: "none")
         }
         finally { running.set(false) }
     }
@@ -113,18 +114,31 @@ class ClerkDirectory(private val secret: String, private val commerce: CommerceS
 }
 
 internal fun parseClerkAccount(user: JsonObject): ClerkAccount {
-    fun value(key: String) = user[key]?.jsonPrimitive?.contentOrNull.orEmpty()
-    val subject = value("id")
-    require(subject.matches(Regex("user_[A-Za-z0-9]{1,190}")))
-    val email = user["email_addresses"]?.jsonArray.orEmpty().map { it.jsonObject }
-        .firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == value("primary_email_address_id") &&
-            it["verification"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull == "verified" }
-        ?.get("email_address")?.jsonPrimitive?.contentOrNull.orEmpty()
+    fun <T> field(name: String, read: () -> T): T = try { read() }
+        catch (e: DirectoryProfileFailure) { throw e }
+        catch (_: IllegalArgumentException) { throw DirectoryProfileFailure(name) }
+        catch (_: NullPointerException) { throw DirectoryProfileFailure(name) }
+    fun value(key: String) = field(key) { user[key]?.jsonPrimitive?.contentOrNull.orEmpty() }
+    val subject = field("id") { value("id").also { require(it.matches(Regex("user_[A-Za-z0-9]{1,190}"))) } }
+    val addresses = field("email_addresses") { user["email_addresses"]?.jsonArray.orEmpty().map { it.jsonObject } }
+    // The provider explicitly permits verification=null. It does not establish a verified email.
+    val verified = addresses.filter { address -> field("email_addresses.verification") {
+        address["verification"]?.takeUnless { it == JsonNull }?.jsonObject
+            ?.get("status")?.jsonPrimitive?.contentOrNull == "verified"
+    } }
+    val primaryId = value("primary_email_address_id")
+    val displayEmail = field("email_addresses.primary") {
+        addresses.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == primaryId }
+            ?.get("email_address")?.jsonPrimitive?.contentOrNull.orEmpty()
+    }
+    val email = field("email_addresses.primary") {
+        verified.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == primaryId }
+            ?.get("email_address")?.jsonPrimitive?.contentOrNull.orEmpty()
+    }
     val name = listOf(value("first_name"), value("last_name")).filter { it.isNotBlank() }.joinToString(" ")
-        .ifBlank { value("username").ifBlank { email.substringBefore('@').ifBlank { "Cuenta de Conviene" } } }
-    val invitationId = (user["public_metadata"] as? JsonObject)?.get(INVITATION_METADATA_KEY)?.jsonPrimitive?.contentOrNull
-    val verifiedEmails = user["email_addresses"]?.jsonArray.orEmpty().map { it.jsonObject }
-        .filter { it["verification"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull == "verified" }
-        .mapNotNull { it["email_address"]?.jsonPrimitive?.contentOrNull }
-    return ClerkAccount(subject, name.take(120), email.take(254), user["created_at"]!!.jsonPrimitive.long, invitationId, verifiedEmails)
+        .ifBlank { value("username").ifBlank { displayEmail.substringBefore('@').ifBlank { "Cuenta de Conviene" } } }
+    val invitationId = field("public_metadata.invitation") { (user["public_metadata"] as? JsonObject)?.get(INVITATION_METADATA_KEY)?.jsonPrimitive?.contentOrNull }
+    val verifiedEmails = field("email_addresses.email_address") { verified.mapNotNull { it["email_address"]?.jsonPrimitive?.contentOrNull } }
+    val createdAt = field("created_at") { user["created_at"]!!.jsonPrimitive.long }
+    return ClerkAccount(subject, name.take(120), email.take(254), createdAt, invitationId, verifiedEmails, displayEmail.take(254))
 }

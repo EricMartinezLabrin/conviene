@@ -45,7 +45,11 @@ fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> Mar
             }
             get("/registrations") {
                 val who=call.who()
-                call.respond(withContext(Dispatchers.IO) { store.registeredAccounts(who,call.request.queryParameters["search"].orEmpty(),call.request.queryParameters["before"]) })
+                val params=call.request.queryParameters
+                call.respond(withContext(Dispatchers.IO) {
+                    if (params["includeAccess"] == "true") store.registeredAccountsWithAccess(who,params["search"].orEmpty(),params["before"])
+                    else store.registeredAccounts(who,params["search"].orEmpty(),params["before"])
+                })
             }
             get("/registrations/sync") {
                 val who=call.who()
@@ -76,7 +80,16 @@ fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> Mar
                 call.respond(withContext(Dispatchers.IO) { store.salesStatistics(who,from,until,params["country"]?.let(Country::valueOf),params["seller"],ignoreMine) })
             }
             put("/team") { val who = call.who(); val input = call.marketBody<StaffMember>(); call.respond(withContext(Dispatchers.IO) { store.saveStaff(who, input) }) }
-            get("/customers") { val who = call.who(); val search = call.request.queryParameters["search"].orEmpty(); call.respond(withContext(Dispatchers.IO) { store.customers(who, search) }) }
+            delete("/team/{subject}") {
+                val who=call.who(); val subject=call.parameters["subject"]!!
+                withContext(Dispatchers.IO) { store.removeStaff(who,subject) }
+                call.respond(ApiError("MEMBER_REMOVED"))
+            }
+            get("/customers") {
+                val who=call.who(); val search=call.request.queryParameters["search"].orEmpty()
+                val includeAccess = call.request.queryParameters["includeAccess"] == "true"
+                call.respond(withContext(Dispatchers.IO) { if (includeAccess) store.customersWithAccess(who,search) else store.customers(who,search) })
+            }
             get("/customers/{id}/access") {val who=call.who();val id=call.parameters["id"]!!;call.respond(withContext(Dispatchers.IO){store.customerAccess(who,id)})}
             post("/customers") { val who = call.who(); val input = call.marketBody<CustomerInput>(); call.respond(withContext(Dispatchers.IO) { store.saveCustomer(who, input) }) }
             get("/sales") {
