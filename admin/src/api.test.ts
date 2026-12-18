@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeApi } from "./api.ts";
+import { ApiFailure, makeApi } from "./api.ts";
 import { recentDayFilters } from "./analytics.ts";
 import { activityDays, pagesFor } from "./dashboard.ts";
 import { knownTotal, offerRecordsPath, resultLimits } from "./offerRecords.ts";
@@ -18,6 +18,21 @@ test("invitation and catalog failures use product language without exposing prov
       });
     }
   } finally { globalThis.fetch = original; }
+});
+
+test("pending team access gives a one-minute retry and sales lookup preserves a typed missing result", async () => {
+  const original = globalThis.fetch;
+  try {
+    const api=makeApi("https://example.com",async () => "session");
+    globalThis.fetch=async () => new Response(JSON.stringify({ error: "COMMERCIAL_ACCESS_REQUIRED" }),{ status: 403 });
+    await assert.rejects(() => api("/v1/admin/commerce/me"), /vuelve a intentarlo en 1 minuto/);
+    globalThis.fetch=async () => new Response(JSON.stringify({ error: "SALES_EMAIL_NOT_FOUND" }),{ status: 404 });
+    await assert.rejects(() => api("/v1/admin/commerce/sales/customer","POST",{ email: "missing@example.test" }), e => {
+      assert.ok(e instanceof ApiFailure); assert.equal(e.code,"SALES_EMAIL_NOT_FOUND"); return true;
+    });
+    globalThis.fetch=async () => new Response(JSON.stringify({ error: "GIFT_DAYS_LIMIT" }),{ status: 400 });
+    await assert.rejects(() => api("/v1/admin/commerce/sales","POST",{}), /máximo 30 días/);
+  } finally { globalThis.fetch=original; }
 });
 
 test("session and network failures cannot expose dependency errors in the interface", async () => {
@@ -56,6 +71,8 @@ test("dashboard navigation preserves role scopes and hides global data from comm
   assert.ok(pages("SUPERADMIN").includes("play-prices"));
   assert.ok(pages("LEADER").includes("country"));
   assert.ok(pages("LEADER").includes("team"));
+  assert.ok(pages("LEADER").includes("sales-statistics"));
+  assert.ok(pages("SUPERADMIN").includes("sales-statistics"));
   for (const role of ["LEADER", "SELLER"] as const)
     for (const globalPage of [
       "receipts",

@@ -9,11 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import androidx.core.app.Person
-import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
-import androidx.car.app.notification.CarAppExtender
-import androidx.car.app.notification.CarNotificationManager
 import com.fadetechs.conviene.BuildConfig
 import com.fadetechs.conviene.MainActivity
 import com.fadetechs.conviene.R
@@ -23,12 +19,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Opt-in offer alerts. The car host decides visibility and available actions. */
+/** Opt-in, quiet offer notifications on the phone. */
 @Singleton class OfferNotifications @Inject constructor(@ApplicationContext private val context: Context, private val radar: Radar) {
     private data class Entry(val ticket: OfferActionTicket, var dismissed: Boolean = false)
     private val entries = linkedMapOf<String, Entry>()
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val carManager = CarNotificationManager.from(context)
     private var owner: String? = null
     internal var acceptanceHandler: ((OfferActionTicket) -> Unit)? = null
 
@@ -54,21 +49,19 @@ import javax.inject.Singleton
     private fun canNotify() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun channel() {
-        // Always quiet on the phone, including simulations and delayed/incorrect car detection.
-        // CarAppExtender owns the independent importance used by Android Auto.
+        // Preserve the existing quiet phone channel and the user's notification settings.
         manager.createNotificationChannel(NotificationChannel(PHONE_CHANNEL, "Ofertas en la barra de notificaciones", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Sin ventana emergente en el teléfono. Android Auto conserva sus avisos."
+            description = "Avisos de ofertas sin sonido ni ventana emergente en el teléfono."
             setSound(null, null)
             enableVibration(false)
         })
     }
 
-    private fun actionIntent(ticket: OfferActionTicket, action: String, mutable: Boolean = false): PendingIntent {
+    private fun actionIntent(ticket: OfferActionTicket, action: String): PendingIntent {
         val intent = Intent(context, OfferActionReceiver::class.java).setAction(action)
             .setData(Uri.Builder().scheme("conviene-offer").authority("action").appendPath(ticket.token).appendPath(action.substringAfterLast('.')).build())
             .putExtra(TOKEN, ticket.token)
-        val mutability = if (mutable && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     private fun post(entry: Entry) {
@@ -78,50 +71,36 @@ import javax.inject.Singleton
         val actionable = BuildConfig.DEBUG && !value.offer.simulated && value.offer.platform == Platform.DIDI && value.level != Level.UNKNOWN
         val summary = offerNotificationText(value)
         val title = "${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()}"
-        val assistant = Person.Builder().setName("Asistente Conviene").setKey("conviene-assistant").setBot(true).build()
-        val user = Person.Builder().setName("Tú").setKey("local-driver").build()
-        val style = NotificationCompat.MessagingStyle(user).setConversationTitle(title).setGroupConversation(false)
-            .addMessage(summary, value.offer.timestamp, assistant)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val read = NotificationCompat.Action.Builder(0, "Marcar como leído", actionIntent(ticket, READ))
-            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
+        val dismiss = NotificationCompat.Action.Builder(0, "Descartar", actionIntent(ticket, READ))
+            .setShowsUserInterface(false).build()
         val builder = NotificationCompat.Builder(context, PHONE_CHANNEL).setSmallIcon(R.drawable.ic_conviene)
-            .setContentTitle(title).setContentText(summary).setStyle(style).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true).setLocalOnly(false)
+            .setContentTitle(title).setContentText(summary).setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true).setLocalOnly(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open)
             .setDeleteIntent(actionIntent(ticket, READ)).setTimeoutAfter((ticket.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(1))
             .setColor(when(value.level) { Level.HIGH -> Color.rgb(34,197,94); Level.MEDIUM -> Color.rgb(245,158,11); Level.LOW -> Color.rgb(239,68,68); Level.UNKNOWN -> Color.GRAY })
-            .addAction(read)
-            .extend(CarAppExtender.Builder().setContentTitle(title).setContentText(summary)
-                .setImportance(NotificationManager.IMPORTANCE_HIGH).build())
+            .addAction(dismiss)
         if (actionable) {
-            // A phone button and the car's standard voice reply are distinct actions.
+            // Experimental, explicit acceptance remains available only in debug on the phone.
             builder.addAction(NotificationCompat.Action.Builder(0, "Aceptar viaje", actionIntent(ticket, ACCEPT)).setShowsUserInterface(false).build())
         }
-        builder.addAction(NotificationCompat.Action.Builder(0, "Responder", actionIntent(ticket, REPLY, mutable = true))
-            .addRemoteInput(RemoteInput.Builder(REPLY_TEXT).setLabel(if(actionable) "Di: aceptar viaje" else "Di: leído").build())
-            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false)
-            .setAllowGeneratedReplies(false).build())
-        try { channel(); carManager.notify(tag(value.offer.id), ID, builder) }
+        try { channel(); manager.notify(tag(value.offer.id), ID, builder.build()) }
         catch (_: SecurityException) { radar.message.value = "Permite las notificaciones para recibir avisos de ofertas" }
     }
 
     internal fun receive(intent: Intent) {
-        if (intent.action !in setOf(ACCEPT, REPLY, READ)) return
+        if (intent.action !in setOf(ACCEPT, READ)) return
         val token = intent.getStringExtra(TOKEN) ?: return
         val entry = entries.values.singleOrNull { it.ticket.token == token } ?: return
-        val reply = if(intent.action == REPLY) RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_TEXT) else null
-        if (intent.action == READ || reply?.toString()?.trim()?.lowercase(java.util.Locale.ROOT) in setOf("leído", "leido", "ok")) {
+        if (intent.action == READ) {
             entry.dismissed = true
             manager.cancel(tag(entry.ticket.evaluation.offer.id), ID)
             return
         }
         // Release supports reading/dismissing alerts, never requesting a click in another app.
         if (!BuildConfig.DEBUG) return
-        if (intent.action == REPLY && !isAcceptReply(reply)) {
-            finish(entry.ticket, "No se aceptó. La respuesta debe ser: aceptar viaje")
-            return
-        }
         if (!radar.active.value || !entry.ticket.consume(token, owner.orEmpty(), radar.evaluations.value.map { it.evaluation }, SystemClock.elapsedRealtime())) {
             finish(entry.ticket, "No se aceptó: la oferta cambió, venció o ya se intentó")
             return
@@ -139,7 +118,8 @@ import javax.inject.Singleton
             manager.notify(tag(ticket.evaluation.offer.id), ID, NotificationCompat.Builder(context, PHONE_CHANNEL)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setSmallIcon(R.drawable.ic_conviene).setContentTitle("Conviene · DiDi").setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(8000).build())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setLocalOnly(true)
+                .setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(8000).build())
         } catch (_: SecurityException) { /* Keep the result in the radar status. */ }
     }
 
@@ -153,9 +133,7 @@ import javax.inject.Singleton
         private const val PHONE_CHANNEL = "offer_phone_quiet_v2"
         private const val ID = 102
         internal const val TOKEN = "offer_action_token"
-        internal const val REPLY_TEXT = "offer_reply"
         internal const val ACCEPT = "com.fadetechs.conviene.OFFER_ACCEPT"
-        internal const val REPLY = "com.fadetechs.conviene.OFFER_REPLY"
         internal const val READ = "com.fadetechs.conviene.OFFER_READ"
     }
 }

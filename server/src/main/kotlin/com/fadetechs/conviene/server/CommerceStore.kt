@@ -7,13 +7,17 @@ import java.sql.Connection
 import java.sql.ResultSet
 import java.util.UUID
 
-@Serializable data class StaffMember(val subject: String, val name: String, val role: String, val country: Country, val parent: String, val active: Boolean = true)
+@Serializable data class StaffMember(val subject: String, val name: String, val role: String, val country: Country, val parent: String, val active: Boolean = true, val usesApp: Boolean = false)
 @Serializable data class CommerceActor(val subject: String, val role: String, val country: Country? = null, val parent: String? = null, val parentRole: String? = null)
 @Serializable data class CustomerInput(val id: String, val subject: String, val name: String, val country: Country, val email: String = "", val phone: String = "")
 @Serializable data class Customer(val id: String, val subject: String, val name: String, val country: Country, val email: String, val phone: String, val seller: String)
 @Serializable data class RegisteredAccount(val subject: String, val name: String, val email: String, val country: Country?, val createdAt: Long)
 @Serializable data class RegisteredAccountsPage(val items: List<RegisteredAccount>, val nextBefore: String? = null)
 @Serializable data class AssignAccount(val seller: String)
+@Serializable data class EmailLookup(val email: String)
+@Serializable data class ExistingStaffInput(val email: String, val role: String, val country: Country, val parent: String)
+@Serializable data class SalesStatistics(val totals: List<CommerceTotals>, val daily: List<SalesDay>)
+@Serializable data class SalesDay(val day: String, val currency: String, val received: String, val sales: Long, val gifts: Long, val days: Long)
 @Serializable data class SaleInput(val id: String, val customer: String, val amount: String, val currency: String, val method: String, val days: Int, val note: String = "")
 @Serializable data class Sale(val id: String, val customer: String, val customerName: String, val subject: String, val seller: String, val country: Country, val amount: String, val currency: String, val method: String, val days: Int, val note: String, val createdAt: Long, val startsAt: Long, val expiresAt: Long, val voidedAt: Long? = null, val voidReason: String? = null)
 @Serializable data class CommerceTotals(val currency: String, val received: String, val sales: Long, val gifts: Long, val days: Long)
@@ -35,8 +39,9 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         completeInvitation(c, value)
     }
     fun confirmCountry(principal: MarketPrincipal, country: Country) = store.transaction { c ->
-        c.prepareStatement("INSERT INTO market.registered_accounts(subject,country,created_at) VALUES (?,?,?) ON CONFLICT(subject) DO UPDATE SET country=EXCLUDED.country").use { s ->
-            s.setString(1,principal.subject); s.setString(2,country.name); s.setLong(3,System.currentTimeMillis()); s.executeUpdate()
+        c.prepareStatement("INSERT INTO market.registered_accounts(subject,country,created_at,app_registered_at) VALUES (?,?,?,?) ON CONFLICT(subject) DO UPDATE SET country=EXCLUDED.country,app_registered_at=COALESCE(market.registered_accounts.app_registered_at,EXCLUDED.app_registered_at)").use { s ->
+            val now = System.currentTimeMillis()
+            s.setString(1,principal.subject); s.setString(2,country.name); s.setLong(3,now); s.setLong(4,now); s.executeUpdate()
         }
     }
     fun registeredAccounts(principal: MarketPrincipal, search: String = "", before: String? = null): RegisteredAccountsPage = store.transaction(true) { c ->
@@ -46,7 +51,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         val scope = if(who.role == "SUPERADMIN") "TRUE" else "a.country=?"
         val cursor = before?.split(':',limit=2)
         require(cursor == null || cursor.size == 2 && cursor[0].toLongOrNull() != null && cursor[1].matches(Regex("user_[A-Za-z0-9]{1,190}")))
-        c.prepareStatement("SELECT a.* FROM market.registered_accounts a WHERE $scope AND NOT EXISTS (SELECT 1 FROM market.customers c WHERE c.subject=a.subject) AND (position(lower(?) in lower(a.name))>0 OR position(lower(?) in lower(a.email))>0 OR a.subject=?) ${if(cursor!=null) "AND (a.created_at,a.subject)<(?,?)" else ""} ORDER BY a.created_at DESC,a.subject DESC LIMIT 101").use { s ->
+        c.prepareStatement("SELECT a.* FROM market.registered_accounts a WHERE $scope AND (a.app_registered_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM market.staff t WHERE t.subject=a.subject)) AND NOT EXISTS (SELECT 1 FROM market.customers c WHERE c.subject=a.subject) AND (position(lower(?) in lower(a.name))>0 OR position(lower(?) in lower(a.email))>0 OR a.subject=?) ${if(cursor!=null) "AND (a.created_at,a.subject)<(?,?)" else ""} ORDER BY a.created_at DESC,a.subject DESC LIMIT 101").use { s ->
             var i=1
             if(who.role != "SUPERADMIN") s.setString(i++,who.country!!.name)
             repeat(2) { s.setString(i++,search.trim()) }; s.setString(i++,search.trim())
@@ -250,12 +255,72 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
     fun team(principal: MarketPrincipal): List<StaffMember> = store.transaction(true) { c ->
         val who = actor(c, principal)
         if (who.role == "SELLER") return@transaction emptyList()
-        c.prepareStatement("SELECT * FROM market.staff" + if (who.role == "SUPERADMIN") " ORDER BY name" else " WHERE parent=? ORDER BY name").use { s ->
+        c.prepareStatement("SELECT t.*,EXISTS (SELECT 1 FROM market.registered_accounts a WHERE a.subject=t.subject AND a.app_registered_at IS NOT NULL) AS uses_app FROM market.staff t" + if (who.role == "SUPERADMIN") " ORDER BY name" else " WHERE parent=? ORDER BY name").use { s ->
             if (who.role != "SUPERADMIN") s.setString(1, who.subject)
-            s.executeQuery().use { r -> buildList { while (r.next()) add(StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"))) } }
+            s.executeQuery().use { r -> buildList { while (r.next()) add(StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"), r.getBoolean("uses_app"))) } }
         }
     }
     fun saveStaff(principal: MarketPrincipal, value: StaffMember): StaffMember = store.transaction { c -> saveStaff(c, principal, value) }
+    fun addExistingStaff(principal: MarketPrincipal, input: ExistingStaffInput): StaffMember = store.transaction { c ->
+        val who = actor(c, principal)
+        if (who.role == "SELLER") throw MarketFailure(403,"TEAM_SCOPE_REQUIRED")
+        val email = normalizedEmail(input.email)
+        val account = c.prepareStatement("SELECT subject,name FROM market.registered_accounts WHERE lower(email)=? LIMIT 2").use { s ->
+            s.setString(1,email); s.executeQuery().use { r ->
+                if (!r.next()) throw MarketFailure(404,"ACCOUNT_NOT_FOUND")
+                val result = r.getString("subject") to r.getString("name")
+                if (r.next()) throw MarketFailure(409,"ACCOUNT_EMAIL_AMBIGUOUS")
+                result
+            }
+        }
+        lockCustomer(c,account.first)
+        // Membership does not create, move or remove the person's customer portfolio.
+        val old = staff(c,account.first)
+        if (old != null && !old.active) throw MarketFailure(409,"STAFF_DISABLED")
+        if (old != null && (old.role != input.role || old.country != input.country || old.parent != input.parent))
+            throw MarketFailure(409,"ASSIGNMENT_IMMUTABLE")
+        saveStaff(c,principal,StaffMember(account.first,account.second,input.role,input.country,input.parent,old?.active ?: true))
+    }
+    private fun normalizedEmail(value: String): String {
+        val email = value.trim().lowercase(java.util.Locale.ROOT)
+        require(email.length <= 254 && email.matches(Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")))
+        return email
+    }
+    /** Exact email lookup permits a new sale, not access to another seller's history or ownership. */
+    fun salesCustomer(principal: MarketPrincipal, rawEmail: String): Customer? = store.transaction { c ->
+        actor(c,principal)
+        val email = normalizedEmail(rawEmail)
+        c.prepareStatement("SELECT * FROM market.customers WHERE lower(email)=? ORDER BY created_at,id LIMIT 2").use { s ->
+            s.setString(1,email); s.executeQuery().use { r ->
+                if (r.next()) {
+                    val result = customer(r)
+                    if (r.next()) throw MarketFailure(409,"ACCOUNT_EMAIL_AMBIGUOUS")
+                    return@transaction result.copy(phone="")
+                }
+            }
+        }
+        val account = c.prepareStatement("SELECT * FROM market.registered_accounts WHERE lower(email)=? LIMIT 2").use { s ->
+            s.setString(1,email); s.executeQuery().use { r ->
+                if (!r.next()) return@transaction null
+                val result = RegisteredAccount(r.getString("subject"),r.getString("name"),r.getString("email"),r.getString("country")?.let(Country::valueOf),r.getLong("created_at"))
+                if (r.next()) throw MarketFailure(409,"ACCOUNT_EMAIL_AMBIGUOUS")
+                result
+            }
+        }
+        lockCustomer(c,account.subject)
+        // A directory sync can update email while an existing customer retains its original address.
+        c.prepareStatement("SELECT * FROM market.customers WHERE subject=? ORDER BY created_at,id LIMIT 1").use { s ->
+            s.setString(1,account.subject); s.executeQuery().use { r -> if(r.next()) return@transaction customer(r).copy(phone="") }
+        }
+        val country = account.country ?: throw MarketFailure(409,"COUNTRY_CONFIRMATION_REQUIRED")
+        if (staff(c,account.subject) != null) {
+            val usesApp = c.prepareStatement("SELECT app_registered_at IS NOT NULL FROM market.registered_accounts WHERE subject=?").use { s ->
+                s.setString(1,account.subject); s.executeQuery().use { r -> r.next(); r.getBoolean(1) }
+            }
+            if (!usesApp) throw MarketFailure(409,"TEAM_ACCOUNT_NOT_CUSTOMER")
+        }
+        saveCustomer(c,principal,CustomerInput(UUID.randomUUID().toString(),account.subject,account.name,country,email))
+    }
     private fun saveStaff(c: Connection, principal: MarketPrincipal, value: StaffMember): StaffMember = run {
         val who = actor(c, principal); subject(value.subject); subject(value.parent)
         require(value.name.isNotBlank() && value.name.length <= 120 && value.subject != value.parent)
@@ -329,9 +394,9 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         require(amount.scale() in 0..2 && amount >= BigDecimal.ZERO && amount < BigDecimal("1000000000"))
         require(input.currency in setOf("MXN", "CLP") && input.method in setOf("CASH", "CARD", "TRANSFER", "PLATFORM", "GIFT") && input.days in 1..3660 && input.note.length <= 500)
         require(if (input.method == "GIFT") amount.signum() == 0 else amount.signum() > 0)
-        val scope = customerScope(who)
-        val client = c.prepareStatement("SELECT c.* FROM market.customers c WHERE c.id=? AND ${scope.first}").use { s ->
-            s.setObject(1, customerId); scope.second.forEachIndexed { i, v -> s.setString(i + 2, v) }
+        if (input.method == "GIFT" && input.days > 30) throw MarketFailure(400,"GIFT_DAYS_LIMIT")
+        val client = c.prepareStatement("SELECT c.* FROM market.customers c WHERE c.id=?").use { s ->
+            s.setObject(1, customerId)
             s.executeQuery().use { r -> if (!r.next()) throw MarketFailure(404, "CUSTOMER_NOT_FOUND"); customer(r) }
         }
         // Serializes extensions for the same Clerk account, even when two teams have separate CRM entries.
@@ -373,6 +438,33 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
             val i = bind(s); s.setLong(i, cursorTime); s.setObject(i+1,cursorId); s.executeQuery().use { r -> buildList { while (r.next()) add(sale(r)) } }
         }
         CommerceReport(totals, rows.take(100), if (rows.size > 100) "${rows[99].createdAt}:${rows[99].id}" else null)
+    }
+    fun salesStatistics(principal: MarketPrincipal, from: Long, until: Long, country: Country? = null,
+        seller: String? = null, ignoreMine: Boolean = false): SalesStatistics = store.transaction(true) { c ->
+        require(from >= 0 && until > from && until - from <= 366L * 5 * 86_400_000L)
+        val who = actor(c,principal)
+        if (who.role !in setOf("SUPERADMIN","LEADER")) throw MarketFailure(403,"TEAM_SCOPE_REQUIRED")
+        if (who.role == "LEADER" && (country != null && country != who.country || seller != null || ignoreMine))
+            throw MarketFailure(403,"COUNTRY_SCOPE_REQUIRED")
+        if (seller != null) subject(seller)
+        val clauses = mutableListOf("s.created_at>=?", "s.created_at<?", "s.voided_at IS NULL")
+        val actualCountry = if(who.role == "LEADER") who.country else country
+        if (actualCountry != null) clauses += "s.country=?"
+        if (seller != null) clauses += "s.seller=?"
+        if (ignoreMine) clauses += "s.seller<>?"
+        // Snapshot ownership identifies superadmin sales, even if configuration changes later.
+        if (who.role == "LEADER") clauses += "s.seller<>s.root"
+        val daily = c.prepareStatement("SELECT to_char(to_timestamp(s.created_at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD'),currency,sum(amount),count(*) FILTER(WHERE method<>'GIFT'),count(*) FILTER(WHERE method='GIFT'),sum(days) FROM market.sales s WHERE ${clauses.joinToString(" AND ")} GROUP BY 1,2 ORDER BY 1,2").use { s ->
+            var i = 1; s.setLong(i++,from); s.setLong(i++,until)
+            if (actualCountry != null) s.setString(i++,actualCountry.name)
+            if (seller != null) s.setString(i++,seller)
+            if (ignoreMine) s.setString(i,who.subject)
+            s.executeQuery().use { r -> buildList { while(r.next()) add(SalesDay(r.getString(1),r.getString(2),r.getBigDecimal(3).toPlainString(),r.getLong(4),r.getLong(5),r.getLong(6))) } }
+        }
+        val totals = daily.groupBy { it.currency }.map { (currency, rows) ->
+            CommerceTotals(currency,rows.fold(BigDecimal.ZERO) { sum,row -> sum + row.received.toBigDecimal() }.toPlainString(),rows.sumOf { it.sales },rows.sumOf { it.gifts },rows.sumOf { it.days })
+        }
+        SalesStatistics(totals,daily)
     }
     fun void(principal: MarketPrincipal, id: String, reason: String): Unit = store.transaction { c ->
         require(reason.isNotBlank() && reason.length <= 500)

@@ -29,8 +29,8 @@ android {
         applicationId = "com.fadetechs.conviene"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").getOrElse("6").toInt()
-        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.5")
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("7").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.6")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
@@ -78,8 +78,6 @@ val checkReleaseConfiguration by tasks.registering {
 tasks.configureEach { if (name in setOf("preReleaseBuild", "preDirectBuild")) dependsOn(checkReleaseConfiguration) }
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
-    // Independent car/phone notification importance and projection connection state.
-    implementation("androidx.car.app:app:1.7.0")
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.activity:activity-compose:1.10.1")

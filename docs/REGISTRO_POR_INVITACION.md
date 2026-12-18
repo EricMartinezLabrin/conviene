@@ -30,7 +30,8 @@ No requiere Google Workspace. Clerk gestiona los correos según los límites y c
 ## Errores y reintentos
 
 - **Envío sin confirmar:** la solicitud queda guardada. Usa **Reintentar envío** desde la cuenta que la creó. Se reutiliza la misma referencia; si Clerk ya la creó, el servidor recupera esa invitación. No genera otra notificación por un simple reintento confirmado.
-- **Correo ya registrado:** utiliza **Cuentas registradas sin asignar** para vincular su cuenta existente. Clerk no permite invitar de nuevo a una dirección que ya tiene usuario; no se borra ni se modifica su contraseña.
+- **Correo ya registrado:** para un miembro, en **Equipo → Invitar miembro** marca **La persona ya tiene una cuenta en Conviene** y agrega su correo, rango, país y superior. Se incorpora inmediatamente sin otro correo de registro. Para un cliente, utiliza la búsqueda por correo de la venta o **Cuentas registradas sin asignar**. No se borra ni se modifica su contraseña.
+- **Acaba de aceptar y no puede abrir el panel:** el acceso se asigna durante la siguiente sincronización. El mensaje indica **vuelve a intentarlo en 1 minuto**; pulsar **Reintentar conexión**. Si persiste, comprobar la cuenta usada y el estado de la invitación, sin asumir que es un error de conexión.
 - **Invitación pendiente para el correo:** revisa el listado o consulta al superadmin. Un segundo vendedor no puede apropiarse de una invitación de otro equipo.
 - **Invitación vencida:** crea una nueva invitación desde el formulario. No se reutiliza el enlace vencido.
 - **Requiere revisión del superadmin:** la cuenta se registró, pero el remitente o su equipo se desactivaron, perdieron permisos o la cuenta ya estaba asignada. No se concede un rango ni se cambia la cartera automáticamente. El superadmin debe revisar la identidad y resolver la asignación mediante los flujos existentes; el historial no se reescribe.

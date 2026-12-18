@@ -197,11 +197,11 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
             if(!config.configured) TextButton(settings){Text("Configurar vehículo y metas")}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Avisos Android Auto",style=MaterialTheme.typography.titleSmall)
-                    Text(if(BuildConfig.DEBUG) "Permite solicitar un toque en Aceptar de DiDi desde el aviso o respondiendo «aceptar viaje». Nunca acepta por sí solo. La visibilidad en el auto depende de Android Auto."
-                        else "Recibe avisos con la rentabilidad de las ofertas. Permite las notificaciones de Conviene y los avisos de mensajes en Android Auto. La visibilidad depende del auto.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                    Text("Avisos de ofertas",style=MaterialTheme.typography.titleSmall)
+                    Text(if(BuildConfig.DEBUG) "Recibe avisos silenciosos en la barra de notificaciones del teléfono. En pruebas puedes solicitar un toque en Aceptar de DiDi desde el aviso. Nunca acepta por sí solo."
+                        else "Recibe avisos con la rentabilidad de las ofertas en la barra de notificaciones del teléfono, sin sonido ni ventana emergente. Requiere permitir las notificaciones de Conviene.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
-                Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos Android Auto"})
+                Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos de ofertas"})
             }
             if(active && message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
         }

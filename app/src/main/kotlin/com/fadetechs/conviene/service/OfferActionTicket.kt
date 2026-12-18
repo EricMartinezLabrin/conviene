@@ -31,9 +31,6 @@ internal fun offerNotificationText(value: Evaluation): String {
     }
 }
 
-internal fun isAcceptReply(text: CharSequence?): Boolean =
-    text?.toString()?.trim()?.lowercase(java.util.Locale.ROOT) in setOf("aceptar", "aceptar viaje", "aceptar oferta")
-
 internal fun isDidiAcceptLabel(text: String, expected: Offer): Boolean {
     val match = Regex("^aceptar(?:\\s+(?:MX\\$|MXN\\s*\\$?|\\$)\\s*([0-9][0-9.,]*))?$", RegexOption.IGNORE_CASE).matchEntire(text.trim()) ?: return false
     val amount = match.groupValues[1]

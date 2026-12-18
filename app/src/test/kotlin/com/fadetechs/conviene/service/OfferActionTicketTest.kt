@@ -29,10 +29,6 @@ class OfferActionTicketTest {
             assertFalse(ticket.consume(ticket.token,"owner",listOf(value),0))
         }
     }
-    @Test fun repliesRequireAnExplicitAcceptCommand() {
-        for(text in listOf("aceptar"," ACEPTAR VIAJE ","aceptar oferta")) assertTrue(isAcceptReply(text))
-        for(text in listOf(null,"sí","no aceptar","rechazar","aceptar viaje mañana","","ok")) assertFalse(isAcceptReply(text))
-    }
     @Test fun acceptanceLabelsDoNotMatchCounteroffersOrDifferentFares() {
         val offer=evaluation().offer
         for(text in listOf("Aceptar","Aceptar $100.00","ACEPTAR MX$100")) assertTrue(isDidiAcceptLabel(text,offer),text)

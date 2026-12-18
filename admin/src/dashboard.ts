@@ -87,6 +87,13 @@ export function pagesFor(actor: Actor): Page[] {
     ...(actor.role !== "SELLER"
       ? [
           {
+            id: "sales-statistics",
+            label: "Estadísticas de ventas",
+            group: "Tu operación",
+            icon: "chart",
+            tone: "blue",
+          },
+          {
             id: "team",
             label: "Equipo",
             group: "Tu operación",

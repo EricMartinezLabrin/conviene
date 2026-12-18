@@ -157,7 +157,9 @@ class CommerceStoreTest {
         assertTrue(commerce.customerAccess(direct,superClient.id).active)
         assertTrue(commerce.customerAccess(mx,superClient.id).active)
         assertFailsWith<MarketFailure> {commerce.auditPage(mx,Long.MAX_VALUE)}
-        assertFailsWith<MarketFailure> {commerce.recordSale(mx,input(superClient))}
+        val crossPortfolioSale=commerce.recordSale(mx,input(superClient))
+        assertEquals(mx.subject,crossPortfolioSale.seller)
+        assertEquals(root.subject,commerce.customers(root,superClient.subject).single().seller)
         assertFailsWith<MarketFailure> {commerce.void(direct,superSale.id,"No tengo permiso para anular esto")}
         assertTrue(report(root).sales.any {it.id==rivalSale.id})
     }
@@ -178,6 +180,93 @@ class CommerceStoreTest {
         assertFailsWith<MarketFailure>{commerce.recordSale(root,giftInput.copy(days=20))}
         commerce.void(root,paid.id,"Venta anulada sin devolución automática")
         assertFalse(commerce.entitlement(client.subject).active)
+    }
+    @Test fun giftLimitIsEnforcedWithoutLimitingPaidSales() {
+        val client=customer(root)
+        assertEquals(30,commerce.recordSale(root,input(client,"0","GIFT",30)).days)
+        assertEquals("GIFT_DAYS_LIMIT",assertFailsWith<MarketFailure> { commerce.recordSale(root,input(client,"0","GIFT",31)) }.code)
+        assertEquals(31,commerce.recordSale(root,input(client,"10","CASH",31)).days)
+    }
+    @Test fun existingAppCustomerCanJoinTeamWithoutChangingPortfolioOrGrantingDays() {
+        val email="existing-${UUID.randomUUID()}@example.test"
+        val account="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(account,"Cuenta existente",email,123))
+        commerce.confirmCountry(MarketPrincipal(account,"driver"),Country.MX)
+        val client=commerce.assignAccount(root,account,other.subject)
+        val input=ExistingStaffInput(" ${email.uppercase()} ","SELLER",Country.MX,mx.subject)
+        val member=commerce.addExistingStaff(mx,input)
+        assertEquals(account,member.subject)
+        assertEquals(member,commerce.addExistingStaff(mx,input))
+        assertEquals("SELLER",commerce.actor(MarketPrincipal(account,"driver")).role)
+        assertEquals(other.subject,commerce.customers(root,account).single().seller)
+        assertEquals(client.id,commerce.customers(root,account).single().id)
+        assertFalse(commerce.entitlement(account).active)
+        assertTrue(commerce.team(mx).single { it.subject==account }.usesApp)
+        assertFailsWith<MarketFailure> { commerce.addExistingStaff(seller,input) }
+        assertFailsWith<MarketFailure> { commerce.addExistingStaff(other,input.copy(parent=other.subject)) }
+        assertFailsWith<MarketFailure> { commerce.addExistingStaff(mx,input.copy(role="LEADER")) }
+        assertEquals("ACCOUNT_NOT_FOUND",assertFailsWith<MarketFailure> { commerce.addExistingStaff(mx,input.copy(email="missing-${UUID.randomUUID()}@example.test")) }.code)
+    }
+    @Test fun teamAccountDoesNotAppearAsAppCustomerUntilProfileConfirmation() {
+        val invitation=inviteInput("SELLER")
+        commerce.prepareInvitation(mx,invitation)
+        val account="user_"+UUID.randomUUID().toString().replace("-","")
+        commerce.syncAccount(ClerkAccount(account,"Solo equipo",invitation.email,123,invitation.id))
+        assertTrue(commerce.registeredAccounts(root,account).items.isEmpty())
+        assertTrue(commerce.customers(root,account).isEmpty())
+        assertFalse(commerce.team(mx).single { it.subject==account }.usesApp)
+        assertEquals("TEAM_ACCOUNT_NOT_CUSTOMER",assertFailsWith<MarketFailure> { commerce.salesCustomer(root,invitation.email) }.code)
+        commerce.confirmCountry(MarketPrincipal(account,"driver"),Country.MX)
+        assertEquals(account,commerce.registeredAccounts(root,account).items.single().subject)
+        assertTrue(commerce.team(mx).single { it.subject==account }.usesApp)
+        assertEquals(account,commerce.salesCustomer(root,invitation.email)!!.subject)
+    }
+    @Test fun emailSalesLookupFindsOtherPortfoliosButDoesNotTransferCustomersOrExposeHistory() {
+        val email="lookup-${UUID.randomUUID()}@example.test"
+        val client=commerce.saveCustomer(other,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Cliente de otro equipo",Country.CL,email,"private-phone"))
+        val oldSale=commerce.recordSale(other,input(client))
+        val found=commerce.salesCustomer(seller," ${email.uppercase()} ")!!
+        assertEquals(client.id,found.id); assertEquals("",found.phone)
+        assertFalse(report(seller).sales.any { it.id==oldSale.id })
+        val sale=commerce.recordSale(seller,input(found,"200"))
+        assertEquals(seller.subject,sale.seller)
+        assertEquals(other.subject,commerce.customers(root,client.subject).single().seller)
+        assertTrue(report(seller).sales.any { it.id==sale.id })
+        assertFalse(report(other).sales.any { it.id==sale.id })
+        assertNull(commerce.salesCustomer(seller,"missing-${UUID.randomUUID()}@example.test"))
+        assertFailsWith<IllegalArgumentException> { commerce.salesCustomer(seller,"lookup") }
+        assertFailsWith<MarketFailure> { commerce.salesCustomer(MarketPrincipal("user_ordinary","driver"),email) }
+    }
+    @Test fun salesStatisticsUseCountryExcludeSuperadminAndApplyFiltersToFullPeriod() {
+        val sales=listOf(
+            commerce.recordSale(root,input(customer(root),"100")),
+            commerce.recordSale(root,input(customer(root,Country.CL),"9000")),
+            commerce.recordSale(mx,input(customer(mx),"200")),
+            commerce.recordSale(other,input(customer(other),"300")),
+            commerce.recordSale(direct,input(customer(direct),"400")),
+            commerce.recordSale(mx,input(customer(mx,Country.CL),"5000"))
+        )
+        val paginatedClient=customer(seller)
+        val many=(1..103).map { commerce.recordSale(seller,input(paginatedClient,"1",days=1)) }
+        market.transaction { c -> c.prepareStatement("UPDATE market.sales SET created_at=1234 WHERE id=?").use { s ->
+            (sales+many).forEach { s.setObject(1,UUID.fromString(it.id)); s.addBatch() }; s.executeBatch()
+        } }
+        val leader=commerce.salesStatistics(mx,1000,2000)
+        assertEquals("1003.00",leader.totals.single().received)
+        assertEquals(106,leader.totals.single().sales)
+        assertEquals(leader,commerce.salesStatistics(other,1000,2000))
+        val all=commerce.salesStatistics(root,1000,2000)
+        assertEquals("1103.00",all.totals.single { it.currency=="MXN" }.received)
+        assertEquals("14000.00",all.totals.single { it.currency=="CLP" }.received)
+        assertEquals("1003.00",commerce.salesStatistics(root,1000,2000,Country.MX,ignoreMine=true).totals.single().received)
+        assertEquals("5000.00",commerce.salesStatistics(root,1000,2000,Country.CL,mx.subject).totals.single().received)
+        assertTrue(commerce.salesStatistics(root,1000,2000,seller=root.subject,ignoreMine=true).totals.isEmpty())
+        assertEquals("1103.00",all.daily.filter { it.currency=="MXN" }.single().received)
+        assertFailsWith<MarketFailure> { commerce.salesStatistics(mx,1000,2000,Country.CL) }
+        assertFailsWith<MarketFailure> { commerce.salesStatistics(mx,1000,2000,seller=other.subject) }
+        assertFailsWith<MarketFailure> { commerce.salesStatistics(seller,1000,2000) }
+        commerce.void(root,sales[2].id,"Prueba de anulación")
+        assertEquals("803.00",commerce.salesStatistics(mx,1000,2000).totals.single().received)
     }
     @Test fun registeredAccountsWaitForCountryAndKeepConfirmedCountryWhenClerkUpdates() {
         val account="user_"+UUID.randomUUID().toString().replace("-","")
@@ -283,6 +372,14 @@ class CommerceStoreTest {
         assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/sales").status)
         assertEquals(HttpStatusCode.Unauthorized,client.get("/v1/admin/commerce/registrations").status)
         assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/commerce/registrations/sync"){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.OK,client.get("/v1/admin/commerce/sales/statistics"){bearerAuth("leader")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/commerce/sales/statistics?country=CL"){bearerAuth("leader")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.get("/v1/admin/commerce/sales/statistics"){bearerAuth("seller")}.status)
+        assertEquals(HttpStatusCode.Forbidden,client.post("/v1/admin/commerce/team/existing"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"email":"test@example.test","role":"SELLER","country":"MX","parent":"user_super"}""")}.status)
+        assertEquals(HttpStatusCode.NotFound,client.post("/v1/admin/commerce/sales/customer"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"email":"missing-http@example.test"}""")}.status)
+        val foreign=commerce.saveCustomer(other,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Cliente HTTP",Country.MX,"http-${UUID.randomUUID()}@example.test"))
+        assertEquals(HttpStatusCode.OK,client.post("/v1/admin/commerce/sales/customer"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"email":"${foreign.email}"}""")}.status)
+        assertEquals(HttpStatusCode.BadRequest,client.post("/v1/admin/commerce/sales"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"id":"${UUID.randomUUID()}","customer":"${foreign.id}","amount":"0","currency":"MXN","method":"GIFT","days":31}""")}.status)
         assertEquals(HttpStatusCode.OK,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"MX"}""")}.status)
         assertEquals(HttpStatusCode.BadRequest,client.put("/v1/account/profile"){bearerAuth("seller");contentType(ContentType.Application.Json);setBody("""{"country":"US"}""")}.status)
         assertEquals(HttpStatusCode.OK,client.get("/v1/account/access"){bearerAuth("seller")}.status)

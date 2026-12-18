@@ -24,6 +24,8 @@ import { makeApi, type Stats } from "./api";
 import { Trend } from "./Analysis";
 import { PlayPrices } from "./PlayPrices";
 import { InvitationDialog, InvitationHistory } from "./RegistrationInvitations";
+import { SalesCustomerPicker } from "./SalesCustomerPicker";
+import { SalesStatisticsPanel } from "./SalesStatistics";
 import {
   DashboardShell,
   EmptyState,
@@ -52,8 +54,9 @@ type Staff = {
   country: string;
   parent: string;
   active: boolean;
+  usesApp?: boolean;
 };
-type Customer = {
+export type Customer = {
   id: string;
   subject: string;
   name: string;
@@ -207,8 +210,8 @@ export function AdminPortal({
               </Typography>
               <Alert severity="error">{error}</Alert>
               <Typography color="text.secondary">
-                Comprueba la conexión y los permisos de esta cuenta. Un error de
-                conexión no confirma que te falte un rango.
+                Si el problema continúa, comprueba que estás usando la cuenta
+                invitada o consulta al responsable de tu equipo.
               </Typography>
               <Button onClick={() => setRetry((v) => v + 1)}>
                 Reintentar conexión
@@ -373,12 +376,12 @@ function CommercePanel({
       !sale.customer ||
       !Number.isInteger(sale.days) ||
       sale.days < 1 ||
-      sale.days > 3660 ||
+      sale.days > (sale.method === "GIFT" ? 30 : 3660) ||
       !/^\d+(\.\d{1,2})?$/.test(sale.amount) ||
       Number(sale.amount) < 0 ||
       (sale.method !== "GIFT" && Number(sale.amount) <= 0)
     )
-      throw Error("Elige un cliente, un importe válido y días entre 1 y 3660");
+      throw Error(`Elige un cliente, un importe válido y días entre 1 y ${sale.method === "GIFT" ? 30 : 3660}`);
     setReview("sale");
   }
   async function submit() {
@@ -423,8 +426,10 @@ function CommercePanel({
     setError("");
     setSale((v) => ({
       ...v,
+      customer: "",
       method: gift ? "GIFT" : "CASH",
       amount: gift ? "0" : "",
+      days: gift ? Math.min(v.days,30) : v.days,
     }));
     setSaleOpen(true);
   };
@@ -511,6 +516,7 @@ function CommercePanel({
       account={<UserButton />}
     >
       {page === "play-prices" && actor.role === "SUPERADMIN" && <PlayPrices api={api} />}
+      {page === "sales-statistics" && actor.role !== "SELLER" && <SalesStatisticsPanel api={api} actor={actor} team={team} />}
       {(page === "overview" || page === "sales") && (
         <PageHeading
           eyebrow={
@@ -1098,6 +1104,7 @@ function CommercePanel({
                       <TableRow key={m.subject} hover>
                         <TableCell>
                           <span className="table-primary">{m.name}</span>
+                          <span className="table-secondary">{m.usesApp ? "App: perfil confirmado" : "App: uso sin confirmar"}</span>
                         </TableCell>
                         <TableCell>{roles[m.role]}</TableCell>
                         <TableCell>
@@ -1171,30 +1178,11 @@ function CommercePanel({
               acceso manual vigente, o empiezan hoy si no lo hay. Una compra de
               la tienda de aplicaciones mantiene su vigencia independiente.
             </Alert>
-            <TextField
-              select
-              label="Cliente"
-              value={sale.customer}
-              onChange={(e) => {
-                const c = customers.find((c) => c.id === e.target.value);
-                setSale({
-                  ...sale,
-                  customer: e.target.value,
-                  currency: c?.country === "CL" ? "CLP" : "MXN",
-                });
-              }}
-            >
-              <MenuItem value="">Seleccionar cliente</MenuItem>
-              {customers.map((c) => (
-                <MenuItem key={c.id} value={c.id}>
-                  {c.name}{c.email ? ` · ${c.email}` : ""} · {c.country}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Typography variant="body2">
-              Si el cliente no aparece, búscalo o regístralo en Clientes y
-              cuentas.
-            </Typography>
+            {saleOpen && <SalesCustomerPicker api={api} actor={actor} disabled={busy}
+              onSelect={customer => {
+                if(customer) setCustomers(old => [customer,...old.filter(c => c.id !== customer.id)]);
+                setSale(old => ({ ...old, customer: customer?.id ?? "", currency: customer?.country === "CL" ? "CLP" : "MXN" }));
+              }} onInvited={() => setInvitationRevision(v => v + 1)} />}
             <Stack
               className="dialog-fields-grid"
               direction={{ xs: "column", sm: "row" }}
@@ -1209,6 +1197,7 @@ function CommercePanel({
                     ...sale,
                     method: e.target.value,
                     amount: e.target.value === "GIFT" ? "0" : "",
+                    days: e.target.value === "GIFT" ? Math.min(sale.days, 30) : sale.days,
                   })
                 }
               >
@@ -1241,6 +1230,8 @@ function CommercePanel({
                 label="Días de acceso"
                 type="number"
                 value={sale.days}
+                slotProps={{ htmlInput: { min: 1, max: sale.method === "GIFT" ? 30 : 3660 } }}
+                helperText={sale.method === "GIFT" ? "Máximo 30 días por regalo" : undefined}
                 onChange={(e) =>
                   setSale({ ...sale, days: Number(e.target.value) })
                 }
@@ -1295,7 +1286,10 @@ function CommercePanel({
       <InvitationDialog api={api} actor={actor} team={team} kind="CUSTOMER" open={customerOpen}
         onClose={() => setCustomerOpen(false)} onSent={() => { setCustomerOpen(false); setInvitationRevision(v => v + 1); setNotice("Invitación enviada. El cliente aparecerá en tu cartera cuando complete su registro."); }} />
       <InvitationDialog api={api} actor={actor} team={team} kind="SELLER" open={teamOpen}
-        onClose={() => setTeamOpen(false)} onSent={() => { setTeamOpen(false); setInvitationRevision(v => v + 1); setNotice("Invitación enviada. El miembro se incorporará al equipo cuando termine su registro."); }} />
+        onClose={() => setTeamOpen(false)} onSent={existing => {
+          setTeamOpen(false); setInvitationRevision(v => v + 1);
+          setNotice(existing ? "Cuenta agregada al equipo. Ya puede entrar al panel con su cuenta actual." : "Invitación enviada. El miembro se incorporará al equipo cuando termine su registro.");
+        }} />
       <Dialog
         open={!!selectedSale}
         onClose={() => setSelectedSale(null)}

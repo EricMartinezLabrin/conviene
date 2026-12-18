@@ -1,0 +1,308 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 0f63209..5c3cd6d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -29,8 +29,8 @@ android {
+         applicationId = "com.fadetechs.conviene"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = providers.gradleProperty("appVersionCode").getOrElse("6").toInt()
+-        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.5")
++        versionCode = providers.gradleProperty("appVersionCode").getOrElse("7").toInt()
++        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.6")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         buildConfigField("String", "BILLING_API_URL", "\"${billingApiUrl}\"")
+         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
+@@ -78,8 +78,6 @@ val checkReleaseConfiguration by tasks.registering {
+ tasks.configureEach { if (name in setOf("preReleaseBuild", "preDirectBuild")) dependsOn(checkReleaseConfiguration) }
+ dependencies {
+     implementation("androidx.core:core-ktx:1.16.0")
+-    // Independent car/phone notification importance and projection connection state.
+-    implementation("androidx.car.app:app:1.7.0")
+     implementation(project(":core"))
+     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+     implementation("androidx.activity:activity-compose:1.10.1")
+diff --git a/app/src/androidTest/kotlin/com/fadetechs/conviene/OfferPresentationTest.kt b/app/src/androidTest/kotlin/com/fadetechs/conviene/OfferPresentationTest.kt
+index 384f102..6747c7c 100644
+--- a/app/src/androidTest/kotlin/com/fadetechs/conviene/OfferPresentationTest.kt
++++ b/app/src/androidTest/kotlin/com/fadetechs/conviene/OfferPresentationTest.kt
+@@ -4,7 +4,6 @@ import android.app.NotificationManager
+ import android.content.Context
+ import android.os.SystemClock
+ import android.view.WindowManager
+-import androidx.car.app.notification.CarAppExtender
+ import androidx.compose.ui.test.junit4.createAndroidComposeRule
+ import androidx.core.app.NotificationCompat
+ import androidx.lifecycle.ViewModelProvider
+@@ -53,11 +52,11 @@ class OfferPresentationTest {
+         } finally { compose.runOnUiThread { overlay.hide() } }
+     }
+ 
+-    @Test fun realOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
++    @Test fun realOfferIsQuietAndLocalWithoutMessagingOrCarIntegration() {
+         checkQuietPhoneNotification(simulated = false)
+     }
+ 
+-    @Test fun simulatedOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
++    @Test fun simulatedOfferIsQuietAndLocalWithoutMessagingOrCarIntegration() {
+         checkQuietPhoneNotification(simulated = true)
+     }
+ 
+@@ -82,16 +81,19 @@ class OfferPresentationTest {
+             assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notification.channelId).importance)
+             assertEquals(NotificationCompat.PRIORITY_LOW, notification.priority)
+             assertNull(manager.getNotificationChannel(notification.channelId).sound)
+-            assertEquals(NotificationManager.IMPORTANCE_HIGH, CarAppExtender(notification).importance)
+-            assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", CarAppExtender(notification).contentTitle.toString())
+-            val text = CarAppExtender(notification).contentText.toString()
++            assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
++            val text = notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString()
+             assertTrue(text.contains("100.00 MXN") && text.contains("10.00/km") && text.contains("300.00/h") && text.contains("10.0 km"))
+             assertTrue(text.contains("Tiempo total: 20 min"))
+             assertFalse(text.contains("responde", ignoreCase = true))
+-            val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)!!
+-            assertEquals(text, style.messages.single().text.toString())
+-            assertTrue(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
+-            assertTrue(notification.actions.any { it.semanticAction == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ })
++            assertNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification))
++            assertEquals(NotificationCompat.CATEGORY_STATUS, notification.category)
++            assertTrue(notification.flags and android.app.Notification.FLAG_LOCAL_ONLY != 0)
++            assertFalse(notification.extras.containsKey("android.car.EXTENSIONS"))
++            assertFalse(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
++            assertTrue(notification.actions.any { it.title.toString() == "Descartar" })
++            val appInfo = context.packageManager.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA)
++            assertFalse(appInfo.metaData?.containsKey("com.google.android.gms.car.application") == true)
+             // A repeated update neither promotes the phone channel nor duplicates the alert.
+             compose.runOnUiThread { notifications.update(listOf(value), "fixture", true) }
+             awaitNotification(NotificationManager.IMPORTANCE_LOW)
+diff --git a/app/src/debug/res/values/strings.xml b/app/src/debug/res/values/strings.xml
+index e9f79a5..a8ee0b7 100644
+--- a/app/src/debug/res/values/strings.xml
++++ b/app/src/debug/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="accessibility_description">Con el radar activo, lee texto y puede tomar capturas locales de las plataformas habilitadas para evaluar sus ofertas. Las imágenes no se guardan ni se envían. Si activas los avisos experimentales, puedes solicitar un toque en Aceptar de DiDi desde la notificación o una respuesta por voz. Solo se intenta tras tu acción explícita y si la misma oferta sigue visible. No acepta ni rechaza automáticamente. Puedes detener el radar o desactivar este permiso.</string>
++    <string name="accessibility_description">Con el radar activo, lee texto y puede tomar capturas locales de las plataformas habilitadas para evaluar sus ofertas. Las imágenes no se guardan ni se envían. Si activas los avisos experimentales, puedes solicitar un toque en Aceptar de DiDi desde la notificación del teléfono. Solo se intenta tras tu acción explícita y si la misma oferta sigue visible. No acepta ni rechaza automáticamente. Puedes detener el radar o desactivar este permiso.</string>
+ </resources>
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 9f6116f..9936fbb 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -15,7 +15,6 @@
+     </queries>
+     <application android:name=".ConvieneApp" android:label="@string/app_name" android:icon="@drawable/ic_conviene"
+         android:theme="@style/Theme.Conviene" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
+-        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+         <activity android:name=".MainActivity" android:exported="true">
+             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+         </activity>
+diff --git a/app/src/main/kotlin/com/fadetechs/conviene/service/OfferActionTicket.kt b/app/src/main/kotlin/com/fadetechs/conviene/service/OfferActionTicket.kt
+index d26338f..cec85f2 100644
+--- a/app/src/main/kotlin/com/fadetechs/conviene/service/OfferActionTicket.kt
++++ b/app/src/main/kotlin/com/fadetechs/conviene/service/OfferActionTicket.kt
+@@ -31,9 +31,6 @@ internal fun offerNotificationText(value: Evaluation): String {
+     }
+ }
+ 
+-internal fun isAcceptReply(text: CharSequence?): Boolean =
+-    text?.toString()?.trim()?.lowercase(java.util.Locale.ROOT) in setOf("aceptar", "aceptar viaje", "aceptar oferta")
+-
+ internal fun isDidiAcceptLabel(text: String, expected: Offer): Boolean {
+     val match = Regex("^aceptar(?:\\s+(?:MX\\$|MXN\\s*\\$?|\\$)\\s*([0-9][0-9.,]*))?$", RegexOption.IGNORE_CASE).matchEntire(text.trim()) ?: return false
+     val amount = match.groupValues[1]
+diff --git a/app/src/main/kotlin/com/fadetechs/conviene/service/OfferNotifications.kt b/app/src/main/kotlin/com/fadetechs/conviene/service/OfferNotifications.kt
+index cb2fd62..8d79fc3 100644
+--- a/app/src/main/kotlin/com/fadetechs/conviene/service/OfferNotifications.kt
++++ b/app/src/main/kotlin/com/fadetechs/conviene/service/OfferNotifications.kt
+@@ -9,11 +9,7 @@ import android.net.Uri
+ import android.os.Build
+ import android.os.SystemClock
+ import androidx.core.app.NotificationCompat
+-import androidx.core.app.Person
+-import androidx.core.app.RemoteInput
+ import androidx.core.content.ContextCompat
+-import androidx.car.app.notification.CarAppExtender
+-import androidx.car.app.notification.CarNotificationManager
+ import com.fadetechs.conviene.BuildConfig
+ import com.fadetechs.conviene.MainActivity
+ import com.fadetechs.conviene.R
+@@ -23,12 +19,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
+ import javax.inject.Inject
+ import javax.inject.Singleton
+ 
+-/** Opt-in offer alerts. The car host decides visibility and available actions. */
++/** Opt-in, quiet offer notifications on the phone. */
+ @Singleton class OfferNotifications @Inject constructor(@ApplicationContext private val context: Context, private val radar: Radar) {
+     private data class Entry(val ticket: OfferActionTicket, var dismissed: Boolean = false)
+     private val entries = linkedMapOf<String, Entry>()
+     private val manager = context.getSystemService(NotificationManager::class.java)
+-    private val carManager = CarNotificationManager.from(context)
+     private var owner: String? = null
+     internal var acceptanceHandler: ((OfferActionTicket) -> Unit)? = null
+ 
+@@ -54,21 +49,19 @@ import javax.inject.Singleton
+     private fun canNotify() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+ 
+     private fun channel() {
+-        // Always quiet on the phone, including simulations and delayed/incorrect car detection.
+-        // CarAppExtender owns the independent importance used by Android Auto.
++        // Preserve the existing quiet phone channel and the user's notification settings.
+         manager.createNotificationChannel(NotificationChannel(PHONE_CHANNEL, "Ofertas en la barra de notificaciones", NotificationManager.IMPORTANCE_LOW).apply {
+-            description = "Sin ventana emergente en el teléfono. Android Auto conserva sus avisos."
++            description = "Avisos de ofertas sin sonido ni ventana emergente en el teléfono."
+             setSound(null, null)
+             enableVibration(false)
+         })
+     }
+ 
+-    private fun actionIntent(ticket: OfferActionTicket, action: String, mutable: Boolean = false): PendingIntent {
++    private fun actionIntent(ticket: OfferActionTicket, action: String): PendingIntent {
+         val intent = Intent(context, OfferActionReceiver::class.java).setAction(action)
+             .setData(Uri.Builder().scheme("conviene-offer").authority("action").appendPath(ticket.token).appendPath(action.substringAfterLast('.')).build())
+             .putExtra(TOKEN, ticket.token)
+-        val mutability = if (mutable && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE
+-        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
++        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+     }
+ 
+     private fun post(entry: Entry) {
+@@ -78,50 +71,36 @@ import javax.inject.Singleton
+         val actionable = BuildConfig.DEBUG && !value.offer.simulated && value.offer.platform == Platform.DIDI && value.level != Level.UNKNOWN
+         val summary = offerNotificationText(value)
+         val title = "${if(value.offer.simulated) "PRUEBA · " else ""}${value.level.label()}"
+-        val assistant = Person.Builder().setName("Asistente Conviene").setKey("conviene-assistant").setBot(true).build()
+-        val user = Person.Builder().setName("Tú").setKey("local-driver").build()
+-        val style = NotificationCompat.MessagingStyle(user).setConversationTitle(title).setGroupConversation(false)
+-            .addMessage(summary, value.offer.timestamp, assistant)
+         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+-        val read = NotificationCompat.Action.Builder(0, "Marcar como leído", actionIntent(ticket, READ))
+-            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
++        val dismiss = NotificationCompat.Action.Builder(0, "Descartar", actionIntent(ticket, READ))
++            .setShowsUserInterface(false).build()
+         val builder = NotificationCompat.Builder(context, PHONE_CHANNEL).setSmallIcon(R.drawable.ic_conviene)
+-            .setContentTitle(title).setContentText(summary).setStyle(style).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+-            .setPriority(NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true).setLocalOnly(false)
++            .setContentTitle(title).setContentText(summary).setStyle(NotificationCompat.BigTextStyle().bigText(summary))
++            .setCategory(NotificationCompat.CATEGORY_STATUS)
++            .setPriority(NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true).setLocalOnly(true)
+             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open)
+             .setDeleteIntent(actionIntent(ticket, READ)).setTimeoutAfter((ticket.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+             .setColor(when(value.level) { Level.HIGH -> Color.rgb(34,197,94); Level.MEDIUM -> Color.rgb(245,158,11); Level.LOW -> Color.rgb(239,68,68); Level.UNKNOWN -> Color.GRAY })
+-            .addAction(read)
+-            .extend(CarAppExtender.Builder().setContentTitle(title).setContentText(summary)
+-                .setImportance(NotificationManager.IMPORTANCE_HIGH).build())
++            .addAction(dismiss)
+         if (actionable) {
+-            // A phone button and the car's standard voice reply are distinct actions.
++            // Experimental, explicit acceptance remains available only in debug on the phone.
+             builder.addAction(NotificationCompat.Action.Builder(0, "Aceptar viaje", actionIntent(ticket, ACCEPT)).setShowsUserInterface(false).build())
+         }
+-        builder.addAction(NotificationCompat.Action.Builder(0, "Responder", actionIntent(ticket, REPLY, mutable = true))
+-            .addRemoteInput(RemoteInput.Builder(REPLY_TEXT).setLabel(if(actionable) "Di: aceptar viaje" else "Di: leído").build())
+-            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false)
+-            .setAllowGeneratedReplies(false).build())
+-        try { channel(); carManager.notify(tag(value.offer.id), ID, builder) }
++        try { channel(); manager.notify(tag(value.offer.id), ID, builder.build()) }
+         catch (_: SecurityException) { radar.message.value = "Permite las notificaciones para recibir avisos de ofertas" }
+     }
+ 
+     internal fun receive(intent: Intent) {
+-        if (intent.action !in setOf(ACCEPT, REPLY, READ)) return
++        if (intent.action !in setOf(ACCEPT, READ)) return
+         val token = intent.getStringExtra(TOKEN) ?: return
+         val entry = entries.values.singleOrNull { it.ticket.token == token } ?: return
+-        val reply = if(intent.action == REPLY) RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_TEXT) else null
+-        if (intent.action == READ || reply?.toString()?.trim()?.lowercase(java.util.Locale.ROOT) in setOf("leído", "leido", "ok")) {
++        if (intent.action == READ) {
+             entry.dismissed = true
+             manager.cancel(tag(entry.ticket.evaluation.offer.id), ID)
+             return
+         }
+         // Release supports reading/dismissing alerts, never requesting a click in another app.
+         if (!BuildConfig.DEBUG) return
+-        if (intent.action == REPLY && !isAcceptReply(reply)) {
+-            finish(entry.ticket, "No se aceptó. La respuesta debe ser: aceptar viaje")
+-            return
+-        }
+         if (!radar.active.value || !entry.ticket.consume(token, owner.orEmpty(), radar.evaluations.value.map { it.evaluation }, SystemClock.elapsedRealtime())) {
+             finish(entry.ticket, "No se aceptó: la oferta cambió, venció o ya se intentó")
+             return
+@@ -139,7 +118,8 @@ import javax.inject.Singleton
+             manager.notify(tag(ticket.evaluation.offer.id), ID, NotificationCompat.Builder(context, PHONE_CHANNEL)
+                 .setPriority(NotificationCompat.PRIORITY_LOW)
+                 .setSmallIcon(R.drawable.ic_conviene).setContentTitle("Conviene · DiDi").setContentText(message)
+-                .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(8000).build())
++                .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setLocalOnly(true)
++                .setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(8000).build())
+         } catch (_: SecurityException) { /* Keep the result in the radar status. */ }
+     }
+ 
+@@ -153,9 +133,7 @@ import javax.inject.Singleton
+         private const val PHONE_CHANNEL = "offer_phone_quiet_v2"
+         private const val ID = 102
+         internal const val TOKEN = "offer_action_token"
+-        internal const val REPLY_TEXT = "offer_reply"
+         internal const val ACCEPT = "com.fadetechs.conviene.OFFER_ACCEPT"
+-        internal const val REPLY = "com.fadetechs.conviene.OFFER_REPLY"
+         internal const val READ = "com.fadetechs.conviene.OFFER_READ"
+     }
+ }
+diff --git a/app/src/main/kotlin/com/fadetechs/conviene/ui/DashboardScreens.kt b/app/src/main/kotlin/com/fadetechs/conviene/ui/DashboardScreens.kt
+index e664649..6ea2f42 100644
+--- a/app/src/main/kotlin/com/fadetechs/conviene/ui/DashboardScreens.kt
++++ b/app/src/main/kotlin/com/fadetechs/conviene/ui/DashboardScreens.kt
+@@ -197,11 +197,11 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
+             if(!config.configured) TextButton(settings){Text("Configurar vehículo y metas")}
+             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                 Column(Modifier.weight(1f)) {
+-                    Text("Avisos Android Auto",style=MaterialTheme.typography.titleSmall)
+-                    Text(if(BuildConfig.DEBUG) "Permite solicitar un toque en Aceptar de DiDi desde el aviso o respondiendo «aceptar viaje». Nunca acepta por sí solo. La visibilidad en el auto depende de Android Auto."
+-                        else "Recibe avisos con la rentabilidad de las ofertas. Permite las notificaciones de Conviene y los avisos de mensajes en Android Auto. La visibilidad depende del auto.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
++                    Text("Avisos de ofertas",style=MaterialTheme.typography.titleSmall)
++                    Text(if(BuildConfig.DEBUG) "Recibe avisos silenciosos en la barra de notificaciones del teléfono. En pruebas puedes solicitar un toque en Aceptar de DiDi desde el aviso. Nunca acepta por sí solo."
++                        else "Recibe avisos con la rentabilidad de las ofertas en la barra de notificaciones del teléfono, sin sonido ni ventana emergente. Requiere permitir las notificaciones de Conviene.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                 }
+-                Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos Android Auto"})
++                Switch(checked=offerCarAlerts,onCheckedChange={enabled->vm.action(false) {vm.prefs.saveOfferCarAlerts(enabled)}},modifier=Modifier.semantics {contentDescription="Avisos de ofertas"})
+             }
+             if(active && message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
+         }
+diff --git a/app/src/main/kotlin/com/fadetechs/conviene/ui/ScreenReadingDisclosure.kt b/app/src/main/kotlin/com/fadetechs/conviene/ui/ScreenReadingDisclosure.kt
+index dc94fe7..10f7e19 100644
+--- a/app/src/main/kotlin/com/fadetechs/conviene/ui/ScreenReadingDisclosure.kt
++++ b/app/src/main/kotlin/com/fadetechs/conviene/ui/ScreenReadingDisclosure.kt
+@@ -31,7 +31,7 @@ fun ScreenReadingDisclosure(
+                 else
+                     "Android compartirá la pantalla completa durante esta sesión. Con el radar activo, Conviene analiza capturas cuando una plataforma habilitada en Ajustes está en primer plano para reconocer sus ofertas mediante OCR y calcular su rentabilidad.")
+                 Text("El contenido leído puede incluir los datos visibles en esas pantallas, como tarifa, distancias, tiempos y datos del pasajero. El texto y las imágenes se procesan en este teléfono; no se guardan las capturas ni se envían imágenes o texto de pantalla al servidor. Se guardan localmente los datos de las ofertas reconocidas y tus registros financieros.")
+-                Text(if(BuildConfig.DEBUG) "Conviene no acepta ni rechaza viajes automáticamente. Si activas los avisos experimentales de Android Auto, puedes solicitar un toque en Aceptar de DiDi desde una notificación o una respuesta por voz. Solo se intenta tras tu acción explícita y si la misma oferta sigue visible. Puedes detener el radar o revocar accesibilidad en Ajustes de Android."
++                Text(if(BuildConfig.DEBUG) "Conviene no acepta ni rechaza viajes automáticamente. Si activas los avisos experimentales, puedes solicitar un toque en Aceptar de DiDi desde una notificación del teléfono. Solo se intenta tras tu acción explícita y si la misma oferta sigue visible. Puedes detener el radar o revocar accesibilidad en Ajustes de Android."
+                     else "Conviene no acepta ni rechaza viajes y no pulsa botones de otras aplicaciones. Puedes detener el radar desde Inicio o la notificación. Puedes revocar accesibilidad en Ajustes de Android o detener la captura desde su aviso del sistema.")
+                 Text("Aceptar abre la autorización de Android. Puedes rechazar y seguir usando las funciones que no requieren esta lectura.")
+             }
+diff --git a/app/src/main/res/xml/automotive_app_desc.xml b/app/src/main/res/xml/automotive_app_desc.xml
+deleted file mode 100644
+index 66dd335..0000000
+--- a/app/src/main/res/xml/automotive_app_desc.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<automotiveApp>
+-    <uses name="notification" />
+-</automotiveApp>
+diff --git a/app/src/test/kotlin/com/fadetechs/conviene/service/OfferActionTicketTest.kt b/app/src/test/kotlin/com/fadetechs/conviene/service/OfferActionTicketTest.kt
+index abb37bd..e8bdcc2 100644
+--- a/app/src/test/kotlin/com/fadetechs/conviene/service/OfferActionTicketTest.kt
++++ b/app/src/test/kotlin/com/fadetechs/conviene/service/OfferActionTicketTest.kt
+@@ -29,10 +29,6 @@ class OfferActionTicketTest {
+             assertFalse(ticket.consume(ticket.token,"owner",listOf(value),0))
+         }
+     }
+-    @Test fun repliesRequireAnExplicitAcceptCommand() {
+-        for(text in listOf("aceptar"," ACEPTAR VIAJE ","aceptar oferta")) assertTrue(isAcceptReply(text))
+-        for(text in listOf(null,"sí","no aceptar","rechazar","aceptar viaje mañana","","ok")) assertFalse(isAcceptReply(text))
+-    }
+     @Test fun acceptanceLabelsDoNotMatchCounteroffersOrDifferentFares() {
+         val offer=evaluation().offer
+         for(text in listOf("Aceptar","Aceptar $100.00","ACEPTAR MX$100")) assertTrue(isDidiAcceptLabel(text,offer),text)

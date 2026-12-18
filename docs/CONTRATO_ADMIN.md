@@ -23,7 +23,9 @@ La pertenencia comercial y las ventas se guardan al registrarlas. Los líderes p
 
 ## Registro automático de cuentas
 
-Para dar de alta personas nuevas se utilizan **Invitar cliente** e **Invitar miembro**, mediante invitaciones oficiales de Clerk. No se solicita el User ID ni una contraseña. Las invitaciones pendientes se convierten en clientes o miembros al completar el registro con un correo verificado y conservan el alcance autorizado del remitente. Ver [REGISTRO_POR_INVITACION.md](REGISTRO_POR_INVITACION.md) para el flujo, la configuración y los reintentos. La API anterior de vinculación de cuentas existentes sigue disponible para compatibilidad; no envía invitaciones.
+Para dar de alta personas nuevas se utilizan **Invitar cliente** e **Invitar miembro**, mediante invitaciones oficiales de Clerk. No se solicita el User ID ni una contraseña. Las invitaciones pendientes se convierten en clientes o miembros al completar el registro con un correo verificado y conservan el alcance autorizado del remitente. En **Equipo → Invitar miembro**, marcar **La persona ya tiene una cuenta en Conviene** permite agregar una cuenta existente por su correo principal verificado, rango, país y superior. La asignación es inmediata: no envía otro correo de registro ni cambia su cartera. Se conservan las restricciones de jerarquía y las asignaciones existentes. Ver [REGISTRO_POR_INVITACION.md](REGISTRO_POR_INVITACION.md).
+
+Una cuenta del equipo no implica que la persona sea conductora ni que haya utilizado Android. Los miembros sin perfil de app confirmado no aparecen en **Cuentas registradas sin asignar**. El panel indica **App: perfil confirmado** o **App: uso sin confirmar**. La confirmación se registra cuando Android envía su perfil a `/v1/account/profile`; no se infiere del correo, el rango o el país asignado por una invitación. Las cuentas históricas del equipo permanecen sin confirmación hasta su siguiente sincronización de perfil desde Android. No se borran clientes ni ventas históricos.
 
 El servidor importa nombre y correo principal verificado de las cuentas de Clerk cada 60 segundos, incluyendo las anteriores al despliegue. Configurar `CLERK_SECRET_KEY` únicamente en el servidor, de la misma instancia Production que `CLERK_ISSUER`. Nunca ponerla en Vite, Astro ni Android. Sin esa clave el panel muestra una advertencia; la autenticación JWT y las ventas existentes siguen funcionando.
 
@@ -52,13 +54,21 @@ La importación de cuentas existentes puede completarse sin una nueva compilaci�
 ## Operación desde el panel
 
 1. Iniciar sesión con la cuenta superadmin ya autorizada.
-2. En **Equipo**, registrar User ID de Clerk, nombre, rango, país y superior. Las personas deben tener previamente una cuenta de Clerk.
-3. En **Clientes y cuentas**, registrar nombre, país y User ID exacto del cliente. El usuario puede copiarlo desde Ajustes → Cuenta y estadísticas en Android. Email/teléfono son opcionales. El formulario no crea usuarios ni contraseñas en Clerk.
-4. En **Ventas y estadísticas**, elegir cliente, importe realmente recibido, moneda, medio, días y una nota/referencia. Revisar y confirmar.
-5. Para regalar días, elegir **Días de regalo**: importe cero obligatorio. Para una venta pagada, el importe debe ser positivo. Monedas actuales: MXN y CLP; los totales se separan, sin conversión.
+2. En **Equipo → Invitar miembro**, invitar a una persona nueva por nombre y correo, o marcar que ya tiene cuenta para agregarla con su correo actual. Elegir rango, país y superior dentro del alcance permitido.
+3. En **Clientes y cuentas**, invitar clientes nuevos o asignar cuentas registradas sin cartera. Las cuentas exclusivamente del equipo se mantienen separadas.
+4. En **Ventas y regalos → Registrar venta**, buscar por correo completo (sin distinguir mayúsculas ni espacios al inicio/final). Se encuentra también un cliente de otra cartera; conserva su vendedor y la nueva venta pertenece al operador que la registra. La búsqueda no da acceso a las ventas anteriores de otro vendedor. Una cuenta registrada sin cartera se incorpora a la cartera del operador al resolverla para la venta; debe tener país confirmado. No se conceden días hasta confirmar el cobro. Si el correo no existe, completar nombre/país y enviar la invitación desde el formulario; después de su registro, volver a buscarlo y confirmar la venta. Nunca se guarda un cobro pendiente sobre una invitación.
+5. Para regalar días, elegir **Días de regalo**: importe cero y **1–30 días por registro**, exigidos por servidor e interfaz. Las ventas pagadas admiten 1–3660 días e importe positivo. Monedas actuales: MXN y CLP; los totales se separan, sin conversión.
 6. En Android, abrir **Premium → Actualizar acceso de mi cuenta**, o reabrir la app con conexión. No se necesita el interruptor debug para consumir estos días.
 
 El panel registra cobros externos en efectivo, tarjeta, transferencia u otra plataforma. No procesa tarjetas, crea cargos, confirma depósitos automáticamente ni guarda datos de tarjeta. Los reportes comerciales no incorporan importes automáticos de Google Play: la integración actual de Play verifica acceso, no reportes financieros.
+
+### Estadísticas de ventas
+
+El apartado **Estadísticas de ventas** está disponible para superadmins y líderes. Muestra cobros por moneda, cantidad de ventas pagadas, regalos, días y gráfica diaria del periodo completo; no se limita a la página de 100 ventas del historial. Excluye anulaciones. Las fechas de selección usan la zona local del navegador y la serie diaria se agrupa en UTC.
+
+- Superadmin: todas las ventas; puede combinar país de la venta y miembro que la registró, y marcar **Ignorar mis ventas** (solo excluye las del superadmin autenticado).
+- Líder: ventas del país del cliente, de todos los equipos, excluyendo siempre ventas registradas por cualquier superadmin. El servidor fija el país; no depende de filtros del navegador. La propiedad histórica `seller=root` identifica las ventas del superadmin al momento de registrarlas.
+- Los vendedores no tienen acceso a esta consulta. El historial de **Ventas y regalos** conserva sus permisos por vendedor/equipo, independientes de los totales agregados del país. Ningún filtro de estadísticas amplía los permisos para consultar o anular ventas.
 
 ## API comercial implementada
 
@@ -66,6 +76,9 @@ El panel registra cobros externos en efectivo, tarjeta, transferencia u otra pla
 | --- | --- | --- |
 | GET | `/v1/admin/commerce/me` | Rango, país, superior y tipo de superior |
 | GET / PUT | `/v1/admin/commerce/team` | Listar / crear o activar-desactivar miembros dentro del alcance |
+| POST | `/v1/admin/commerce/team/existing` | Agregar cuenta existente: `email`, `role`, `country`, `parent`; sin cambios de cartera |
+| POST | `/v1/admin/commerce/sales/customer` | Resolver correo exacto para vender; devuelve ficha mínima sin teléfono, o `SALES_EMAIL_NOT_FOUND` |
+| GET | `/v1/admin/commerce/sales/statistics?from=...&until=...&country=MX&seller=...&ignoreMine=true` | Totales y serie diaria; solo superadmin/líder, con alcance por país exigido en servidor |
 | GET | `/v1/admin/commerce/customers?search=...` | Hasta 100 clientes visibles; nombre o email parcial sin distinguir mayúsculas, o User ID exacto. Se ignoran espacios al inicio/final. |
 | GET | `/v1/admin/commerce/customers/{id}/access` | Consultar la vigencia manual de un cliente visible |
 | POST | `/v1/admin/commerce/customers` | Registrar cliente; UUID estable para reintentos |
@@ -91,7 +104,7 @@ Registrar venta (no sustituir el ID al reintentar la misma operación):
 {"id":"12345678-1234-4234-8234-123456789002","customer":"12345678-1234-4234-8234-123456789001","amount":"150.00","currency":"MXN","method":"CASH","days":30,"note":"Cobro recibido presencialmente"}
 ```
 
-Medios: `CASH`, `CARD`, `TRANSFER`, `PLATFORM`, `GIFT`. Días enteros: 1–3660. Importes decimales como string, máximo dos decimales. No se admiten negativos. Un reintento con el mismo UUID y datos diferentes devuelve `409`. Las extensiones concurrentes de una misma cuenta se serializan incluso si existen fichas del cliente en diferentes equipos.
+Medios: `CASH`, `CARD`, `TRANSFER`, `PLATFORM`, `GIFT`. Días enteros: 1–3660 en ventas pagadas; 1–30 para `GIFT` (`GIFT_DAYS_LIMIT` si se excede). Importes decimales como string, máximo dos decimales. No se admiten negativos. Un reintento con el mismo UUID y datos diferentes devuelve `409`. Las extensiones concurrentes de una misma cuenta se serializan incluso si existen fichas del cliente en diferentes equipos.
 
 Tiempos en milisegundos UTC. `from` incluido, `until` excluido; ventana máxima de cinco años por consulta. `before` es el cursor opaco `nextBefore` de la respuesta. Los totales no se limitan a la página mostrada. Las anulaciones se conservan en el listado y quedan fuera de los totales. Respuestas de error: `{"error":"CODIGO"}`; 400 entrada inválida, 401 sesión, 403 alcance, 404 recurso inaccesible, 409 conflicto, 429 límite.
 

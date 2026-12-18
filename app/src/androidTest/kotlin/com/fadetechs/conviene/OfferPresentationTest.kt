@@ -4,7 +4,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
 import android.view.WindowManager
-import androidx.car.app.notification.CarAppExtender
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModelProvider
@@ -53,11 +52,11 @@ class OfferPresentationTest {
         } finally { compose.runOnUiThread { overlay.hide() } }
     }
 
-    @Test fun realOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
+    @Test fun realOfferIsQuietAndLocalWithoutMessagingOrCarIntegration() {
         checkQuietPhoneNotification(simulated = false)
     }
 
-    @Test fun simulatedOfferIsQuietOnPhoneWhileCarImportanceAndActionsRemainAvailable() {
+    @Test fun simulatedOfferIsQuietAndLocalWithoutMessagingOrCarIntegration() {
         checkQuietPhoneNotification(simulated = true)
     }
 
@@ -82,16 +81,19 @@ class OfferPresentationTest {
             assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notification.channelId).importance)
             assertEquals(NotificationCompat.PRIORITY_LOW, notification.priority)
             assertNull(manager.getNotificationChannel(notification.channelId).sound)
-            assertEquals(NotificationManager.IMPORTANCE_HIGH, CarAppExtender(notification).importance)
-            assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", CarAppExtender(notification).contentTitle.toString())
-            val text = CarAppExtender(notification).contentText.toString()
+            assertEquals(if (simulated) "PRUEBA · No conviene" else "No conviene", notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+            val text = notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString()
             assertTrue(text.contains("100.00 MXN") && text.contains("10.00/km") && text.contains("300.00/h") && text.contains("10.0 km"))
             assertTrue(text.contains("Tiempo total: 20 min"))
             assertFalse(text.contains("responde", ignoreCase = true))
-            val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)!!
-            assertEquals(text, style.messages.single().text.toString())
-            assertTrue(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
-            assertTrue(notification.actions.any { it.semanticAction == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ })
+            assertNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification))
+            assertEquals(NotificationCompat.CATEGORY_STATUS, notification.category)
+            assertTrue(notification.flags and android.app.Notification.FLAG_LOCAL_ONLY != 0)
+            assertFalse(notification.extras.containsKey("android.car.EXTENSIONS"))
+            assertFalse(notification.actions.any { !it.remoteInputs.isNullOrEmpty() })
+            assertTrue(notification.actions.any { it.title.toString() == "Descartar" })
+            val appInfo = context.packageManager.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA)
+            assertFalse(appInfo.metaData?.containsKey("com.google.android.gms.car.application") == true)
             // A repeated update neither promotes the phone channel nor duplicates the alert.
             compose.runOnUiThread { notifications.update(listOf(value), "fixture", true) }
             awaitNotification(NotificationManager.IMPORTANCE_LOW)
