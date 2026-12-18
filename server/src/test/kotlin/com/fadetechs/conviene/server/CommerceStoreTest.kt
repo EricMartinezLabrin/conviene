@@ -126,6 +126,87 @@ class CommerceStoreTest {
             }
         } finally {provider.stop(0)}
     }
+    @Test fun directoryDiagnosticsDoNotExposeProfilesAndRetryRecoversExistingAppAccount() {
+        val subject = "user_" + UUID.randomUUID().toString().replace("-", "")
+        val name = "Private directory profile"
+        val email = "private-directory@example.test"
+        val secret = "private-directory-secret"
+        commerce.confirmCountry(MarketPrincipal(subject, "driver"), Country.MX)
+        val original = commerce.registeredAccounts(root, subject).items.single()
+        assertEquals("", original.name)
+        assertEquals("", original.email)
+
+        var status = 401
+        var response = "sensitive response: $secret $email $subject"
+        val paths = mutableListOf<String>()
+        val provider = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        provider.createContext("/v1/users") { exchange ->
+            paths.add(exchange.requestURI.toString())
+            val bytes = response.toByteArray()
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        val logger = org.slf4j.LoggerFactory.getLogger(ClerkDirectory::class.java) as ch.qos.logback.classic.Logger
+        val appender = ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+        provider.start()
+        try {
+            ClerkDirectory(secret, commerce, "http://127.0.0.1:${provider.address.port}/v1").use { directory ->
+                directory.sync()
+                assertEquals("CLERK_DIRECTORY_UNAVAILABLE", directory.status().error)
+                assertFalse(directory.status().running)
+                assertNull(directory.status().lastSuccess)
+                assertTrue(appender.list.any { it.formattedMessage.contains("operation=users httpStatus=401") })
+                assertEquals(original, commerce.registeredAccounts(root, subject).items.single())
+
+                status = 200
+                response = "invalid JSON: $email $secret"
+                directory.sync()
+                assertTrue(appender.list.any { it.formattedMessage.contains("operation=users failureType=") })
+
+                response = """[{"id":"invalid-$subject","created_at":1,"first_name":"$name"}]"""
+                directory.sync()
+                assertTrue(appender.list.any { it.formattedMessage.contains("stage=parse offset=0 processed=0 failureType=IllegalArgumentException") })
+
+                response = """[{"id":"$subject","created_at":1,"first_name":"$name","primary_email_address_id":"mail","email_addresses":[{"id":"mail","email_address":"$email","verification":{"status":"verified"}}]}]"""
+                directory.sync()
+                assertNull(directory.status().error)
+                assertFalse(directory.status().running)
+                val lastSuccess = assertNotNull(directory.status().lastSuccess)
+                val recovered = commerce.registeredAccounts(root, subject).items.single()
+                assertEquals(name, recovered.name)
+                assertEquals(email, recovered.email)
+                assertEquals(original.country, recovered.country)
+                assertEquals(original.createdAt, recovered.createdAt)
+                assertFalse(commerce.entitlement(subject).active)
+                assertTrue(commerce.customers(root, subject).isEmpty())
+                assertTrue(appender.list.any { it.formattedMessage.contains("sync succeeded: processed=1") })
+
+                status = 503
+                directory.sync()
+                assertEquals(lastSuccess, directory.status().lastSuccess)
+                assertEquals("CLERK_DIRECTORY_UNAVAILABLE", directory.status().error)
+                assertEquals(recovered, commerce.registeredAccounts(root, subject).items.single())
+                status = 200
+                directory.sync()
+                assertNull(directory.status().error)
+                assertEquals(recovered, commerce.registeredAccounts(root, subject).items.single())
+                assertTrue(paths.all { it == "/v1/users?limit=100&offset=0&order_by=%2Bcreated_at" })
+                for (event in appender.list) {
+                    val message = event.formattedMessage
+                    for (privateValue in listOf(secret, subject, name, email, "invalid JSON", "sensitive response")) {
+                        assertFalse(message.contains(privateValue), "Directory diagnostic exposed private data")
+                    }
+                    assertNull(event.throwableProxy)
+                }
+            }
+        } finally {
+            provider.stop(0)
+            logger.detachAppender(appender)
+            appender.stop()
+        }
+    }
     @Test fun customerSearchMatchesPartialEmailIgnoringCaseAndPreservesScope() {
         val email = "Ana_Email+${UUID.randomUUID()}@example.test"
         val client = commerce.saveCustomer(seller,CustomerInput(UUID.randomUUID().toString(),"user_"+UUID.randomUUID().toString().replace("-",""),"Nombre exclusivo",Country.MX,email))

@@ -8,6 +8,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.sql.SQLException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,6 +20,7 @@ internal data class ClerkAccount(val subject: String, val name: String, val emai
 /** Clerk directory and official invitations. Credentials, invitation URLs and provider bodies never enter logs or HTTP errors. */
 class ClerkDirectory(private val secret: String, private val commerce: CommerceStore,
     private val baseUrl: String = "https://api.clerk.com/v1") : AutoCloseable {
+    private val logger = org.slf4j.LoggerFactory.getLogger(ClerkDirectory::class.java)
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
     private val executor = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "clerk-directory").apply { isDaemon = true } }
     private val running = AtomicBoolean(false)
@@ -27,18 +29,29 @@ class ClerkDirectory(private val secret: String, private val commerce: CommerceS
     fun status() = DirectorySyncStatus(true, running.get(), lastSuccess, error)
     fun start() { executor.scheduleWithFixedDelay({ sync() }, 0, 60, TimeUnit.SECONDS) }
     private fun request(path: String, body: JsonObject? = null): JsonElement {
+        // Never log paths/queries, response bodies, exception messages or stack traces: they can contain personal data.
+        val operation = if (path.startsWith("/users?")) "users" else "invitations"
         try {
             val builder = HttpRequest.newBuilder(URI(baseUrl + path)).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer $secret")
             if(body == null) builder.GET() else builder.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString()))
             val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() !in 200..299) {
+                logger.warn("Clerk directory request failed: operation={} httpStatus={}", operation, response.statusCode())
+            }
             if(response.statusCode() == 429) throw MarketFailure(429,"CLERK_INVITATION_RATE_LIMIT")
             if(response.statusCode() in setOf(400,409,422)) throw MarketFailure(409,"CLERK_INVITATION_CONFLICT")
             if(response.statusCode() !in 200..299) throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE")
             return Json.parseToJsonElement(response.body())
         } catch(e: MarketFailure) { throw e }
-        catch(e: InterruptedException) { Thread.currentThread().interrupt(); throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE") }
-        catch(_: Exception) { throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE") }
+        catch(e: InterruptedException) {
+            logger.warn("Clerk directory request interrupted: operation={}", operation)
+            Thread.currentThread().interrupt(); throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE")
+        }
+        catch(e: Exception) {
+            logger.warn("Clerk directory request failed: operation={} failureType={}", operation, e.javaClass.simpleName)
+            throw MarketFailure(503,"CLERK_DIRECTORY_UNAVAILABLE")
+        }
     }
     private fun findInvitation(value: RegistrationInvitation): JsonObject? {
         val response = request("/invitations?email_address=${URLEncoder.encode(value.email, Charsets.UTF_8)}&limit=100")
@@ -68,15 +81,32 @@ class ClerkDirectory(private val secret: String, private val commerce: CommerceS
     }
     fun sync() {
         if (!running.compareAndSet(false, true)) return
+        var offset = 0
+        var processed = 0
+        var stage = "fetch"
         try {
-            var offset = 0
             do {
+                stage = "fetch"
                 val page = request("/users?limit=100&offset=$offset&order_by=%2Bcreated_at").jsonArray
-                page.forEach { commerce.syncAccount(parseClerkAccount(it.jsonObject)) }
+                page.forEach {
+                    stage = "parse"
+                    val account = parseClerkAccount(it.jsonObject)
+                    stage = "persist"
+                    commerce.syncAccount(account)
+                    processed++
+                }
                 offset += page.size
             } while (page.size == 100 && !Thread.currentThread().isInterrupted)
+            if (lastSuccess == null || error != null) {
+                logger.info("Clerk directory sync succeeded: processed={}", processed)
+            }
             lastSuccess = System.currentTimeMillis(); error = null
-        } catch (_: Exception) { error = "CLERK_DIRECTORY_UNAVAILABLE" }
+        } catch (e: Exception) {
+            error = "CLERK_DIRECTORY_UNAVAILABLE"
+            val sqlState = (e as? SQLException)?.sqlState?.takeIf { it.matches(Regex("[A-Z0-9]{5}")) }
+            logger.warn("Clerk directory sync failed: stage={} offset={} processed={} failureType={} sqlState={}",
+                stage, offset, processed, e.javaClass.simpleName, sqlState ?: "none")
+        }
         finally { running.set(false) }
     }
     override fun close() { executor.shutdownNow() }
