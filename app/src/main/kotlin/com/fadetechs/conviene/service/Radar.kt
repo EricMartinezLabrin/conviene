@@ -163,7 +163,7 @@ data class OverlaySafety(val controls: List<ScreenBounds>, val cards: List<Scree
     suspend fun simulate() {
         val config = prefs.config.first(); config.validate()
         val platform = config.enabled.first()
-        val fare = (config.greenKm + config.maintenancePerKm + config.energyPrice.divide(java.math.BigDecimal.valueOf(config.efficiency), java.math.MathContext.DECIMAL128)) * java.math.BigDecimal.TEN
+        val fare = maxOf(config.greenKm * java.math.BigDecimal.TEN, config.greenHour.divide(java.math.BigDecimal(3), java.math.MathContext.DECIMAL128))
         evaluations.value = listOf(ScreenEvaluation(Profitability.evaluate(Offer(platform = platform, country = config.country, fare = fare,
             pickupKm = 1.0, tripKm = 9.0, pickupMinutes = if(platform == Platform.INDRIVE) null else 2.0,
             tripMinutes = if(platform == Platform.INDRIVE) null else 18.0, simulated = true,

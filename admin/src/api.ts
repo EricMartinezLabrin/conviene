@@ -22,6 +22,10 @@ export function makeApi(base: string, getToken: TokenProvider) {
       if (detail?.error === 'PLAY_CATALOG_DISABLED') throw new Error('La administración de suscripciones todavía no está disponible. Contacta al responsable del panel.');
       if (detail?.error === 'PLAY_CATALOG_UNAVAILABLE') throw new Error('No se pudo consultar o modificar el catálogo de suscripciones. Actualízalo antes de reintentar.');
       const directoryMessages: Record<string,string> = {
+        PUSH_DISABLED: 'El envío de notificaciones todavía no está disponible. Contacta al responsable del panel.',
+        PUSH_NO_RECIPIENTS: 'No hay dispositivos disponibles para ese destino dentro de tu alcance.',
+        PUSH_REQUEST_CONFLICT: 'Este envío ya se guardó con otro contenido. Revisa los mensajes recientes antes de crear uno nuevo.',
+        PUSH_AUDIENCE_TOO_LARGE: 'Hay demasiados dispositivos para un solo envío. Selecciona una cuenta o solicita un envío por grupos.',
         COMMERCIAL_ACCESS_REQUIRED: 'Tu acceso al equipo aún no está disponible. Si acabas de aceptar una invitación, vuelve a intentarlo en 1 minuto.',
         GIFT_DAYS_LIMIT: 'Los regalos pueden conceder como máximo 30 días por registro.',
         ACCOUNT_EMAIL_AMBIGUOUS: 'Hay más de una cuenta con ese correo. Solicita una revisión antes de continuar.',

@@ -112,7 +112,8 @@ data class Plan(val product: ProductDetails, val offer: ProductDetails.Subscript
             }
             val available = products.productDetailsList.filter { it.productId=="conviene_premium" }.flatMap { p ->
                 p.subscriptionOfferDetails.orEmpty().filter { it.basePlanId in setOf("monthly", "annual") }.groupBy { it.basePlanId }.map { (_, offers) ->
-                    Plan(p, offers.firstOrNull { it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L } ?: offers.first())
+                    offers.map {Plan(p,it)}.firstOrNull {offersSevenDayTrial(it.phases)}
+                        ?: Plan(p, offers.firstOrNull { it.pricingPhases.pricingPhaseList.firstOrNull()?.priceAmountMicros == 0L } ?: offers.first())
                 }
             }
             if(available.isEmpty()) {

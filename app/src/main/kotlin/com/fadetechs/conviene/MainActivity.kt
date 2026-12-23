@@ -28,7 +28,7 @@ import androidx.core.view.WindowCompat
 
 @AndroidEntryPoint class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { com.fadetechs.conviene.service.schedulePushSync(this) }
     private val location = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null && model.radar.active.value)
@@ -96,12 +96,16 @@ import androidx.core.view.WindowCompat
             }
         }
     }
-    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess(); model.checkAppUpdate(); model.checkInterruptedRadar() }
+    override fun onResume() { super.onResume(); model.subscriptions.connect(); model.refreshAccountAccess(); model.checkAppUpdate(); model.checkInterruptedRadar(); com.fadetechs.conviene.service.schedulePushSync(this) }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent); model.editTripId.value = intent.getStringExtra("edit_trip")
         consumeRadarReview(intent)
     }
     private fun consumeRadarReview(intent: Intent) {
+        if(intent.action==com.fadetechs.conviene.service.OPEN_ACCOUNT_MESSAGES) {
+            model.inboxRequested.value=true
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+        }
         if(intent.action==RadarStopNotifications.REVIEW_ACTION) {
             model.reviewRadarRequested.value=true
             // This is a one-time navigation request, not the destination after every configuration change.

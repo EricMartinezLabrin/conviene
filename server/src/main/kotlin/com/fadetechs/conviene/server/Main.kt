@@ -111,12 +111,15 @@ fun main() {
     fun envSet(name:String)=settings.list(name)
     val billingEnabled=settings.flag("BILLING_ENABLED",true)
     val marketEnabled=settings.flag("MARKET_ENABLED",false)
+    val pushEnabled=settings.flag("FCM_ENABLED",false)
+    require(!pushEnabled || marketEnabled) {"FCM_ENABLED requires MARKET_ENABLED"}
     val port=settings.value("PORT")?.toInt() ?: 8080
     require(port in 1..65535) {"PORT must be between 1 and 65535"}
     val host=settings.value("HOST") ?: "0.0.0.0"
     val packageName = "com.fadetechs.conviene"
     // Validate external configuration before opening pools or initializing persistent tables.
     val appRelease = configuredAppRelease(settings)
+    val pushSender=if(pushEnabled) FirebasePush(env("FCM_PROJECT_ID"),settings.value("FCM_CREDENTIALS_FILE")) else null
     val directoryKey = if(marketEnabled) settings.value("CLERK_SECRET_KEY") else null
     require(directoryKey==null || directoryKey.startsWith("sk_live_")) { "CLERK_SECRET_KEY must belong to the production Clerk instance" }
     val auth = if(billingEnabled) PubSubAuth(env("PUBSUB_AUDIENCE"),env("PUBSUB_SERVICE_ACCOUNT")) else null
@@ -127,6 +130,8 @@ fun main() {
     val market = ids?.let {MarketStore(env("JDBC_URL"),env("DB_USER"),env("DB_PASSWORD"),it).also { db->db.initialize() }}
     val jobs=market?.let { MarketJobs(it).also { job -> job.start() } }
     val commerce=market?.let { CommerceStore(it, envSet("CLERK_ADMIN_SUBJECTS"), store) }
+    val push=market?.let { PushStore(it,checkNotNull(commerce)) }
+    val pushJobs=if(pushSender!=null && push!=null) PushDispatcher(push,pushSender::send).also {it.start()} else null
     val directory=commerce?.let { db -> directoryKey?.let { key ->
         ClerkDirectory(key,db).also { it.start() }
     } }
@@ -137,8 +142,9 @@ fun main() {
         if(market!=null && clerk!=null) {
             marketApi(market,clerk::authenticate,envSet("ADMIN_ORIGINS"),commerce)
             commerceApi(checkNotNull(commerce),clerk::authenticate,directory)
+            pushApi(checkNotNull(push),clerk::authenticate,pushEnabled,checkNotNull(commerce)::actor)
         }
     }
-    Runtime.getRuntime().addShutdownHook(Thread { directory?.close(); jobs?.close(); server.stop(1000, 3000); market?.close(); store?.close() })
+    Runtime.getRuntime().addShutdownHook(Thread { directory?.close(); jobs?.close(); pushJobs?.close(); server.stop(1000, 3000); market?.close(); store?.close() })
     server.start(wait = true)
 }

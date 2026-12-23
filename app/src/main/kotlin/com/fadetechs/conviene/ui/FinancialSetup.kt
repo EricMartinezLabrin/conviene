@@ -22,7 +22,6 @@ import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.codec
 import com.fadetechs.conviene.data.InitialSetupStage
 import com.fadetechs.conviene.data.OwnerScope
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -61,7 +60,7 @@ import java.math.BigDecimal
 }
 
 @Composable internal fun RulesEditor(vm: AppViewModel, config: DriverConfig, advanced: () -> Unit, account: () -> Unit,
-    setupStage: InitialSetupStage? = null, setupOwner: String? = null, moveSetup: (InitialSetupStage, String?) -> Unit = { _, _ -> }) {
+    setupStage: InitialSetupStage? = null, setupOwner: String? = null) {
     var encoded by rememberSaveable {mutableStateOf(codec.encodeToString(config))}
     var touched by rememberSaveable {mutableStateOf(false)}
     val savedDraft by vm.prefs.wizardDraft.collectAsStateWithLifecycle(initialValue=null)
@@ -90,8 +89,6 @@ import java.math.BigDecimal
     fun change(value: DriverConfig){touched=true;encoded=codec.encodeToString(value);error=null;guidance=null}
     fun attempt(block: () -> Unit){try{require(invalid.values.none {it}){"Corrige los campos marcados antes de continuar"};block();error=null}catch(e:IllegalArgumentException){error=e.message?:"Revisa los valores"}}
     fun review(){attempt {draft.validate();confirm=true}}
-    fun backSetup(){setupStage?.let {moveSetup(InitialSetupStage.entries[it.ordinal-1],encoded)}}
-    if(setupStage!=null) BackHandler {backSetup()}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         if(setupStage==null) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -110,39 +107,47 @@ import java.math.BigDecimal
             SignOutButton(vm,Modifier.weight(1f))
         }
         } else {
-            PageTitle(when(setupStage){InitialSetupStage.VEHICLE->"Tu vehículo";InitialSetupStage.COSTS->"Costos y plataformas";InitialSetupStage.GOAL->"Tu meta diaria";else->"Tus semáforos"},"CONFIGURACIÓN INICIAL",AppColors.green)
-            Text("Usa tus valores reales. Podrás cambiarlos después en Reglas.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+            PageTitle("Tus semáforos","CONFIGURACIÓN INICIAL",AppColors.green)
+            Text("Elige tus mínimos por km y hora sobre el pago ofrecido. Vehículo, costos y meta son opcionales; podrás agregarlos después en Reglas.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
         }
         if(touched)StatePill("Cambios sin guardar",AppColors.orange)
         error?.let {Text(it,color=AppColors.red,style=MaterialTheme.typography.bodySmall)}
         if(setupStage==null || setupStage==InitialSetupStage.SIGNALS) AccordionCard("Mis Semáforos","Verde ${displayAmount(draft.greenKm,draft.country)}/km · Ámbar ${displayAmount(draft.yellowKm,draft.country)}/km",signals||setupStage!=null,{signals=!signals},setupStage==null) {
+            if(setupStage!=null) {
+                Text("Moneda de tus mínimos",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Country.entries.forEach {country->FilterChip(draft.country==country,{
+                        change(draft.copy(country=country,enabled=(if(country==Country.CL)draft.enabled-Platform.DIDI else draft.enabled).ifEmpty {setOf(Platform.UBER)}))
+                    },label={Text(country.currency)})}
+                }
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Surface(Modifier.weight(1f),shape=RoundedCornerShape(16.dp),color=AppColors.green.copy(alpha=.08f),border=BorderStroke(1.dp,AppColors.green.copy(alpha=.25f))) {
                     Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         Text("Verde · Ideal",color=AppColors.green,style=MaterialTheme.typography.titleSmall)
-                        PlanNumber(invalid,"Verde /km",draft.greenKm){change(draft.copy(greenKm=it))}
-                        PlanNumber(invalid,"Verde /hora",draft.greenHour){change(draft.copy(greenHour=it))}
+                        PlanNumber(invalid,"Verde /km",draft.greenKm,required=true){change(draft.copy(greenKm=it))}
+                        PlanNumber(invalid,"Verde /hora",draft.greenHour,required=true){change(draft.copy(greenHour=it))}
                     }
                 }
                 Surface(Modifier.weight(1f),shape=RoundedCornerShape(16.dp),color=AppColors.orange.copy(alpha=.08f),border=BorderStroke(1.dp,AppColors.orange.copy(alpha=.25f))) {
                     Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         Text("Ámbar · Aceptable",color=AppColors.orange,style=MaterialTheme.typography.titleSmall)
-                        PlanNumber(invalid,"Ámbar /km",draft.yellowKm){change(draft.copy(yellowKm=it))}
-                        PlanNumber(invalid,"Ámbar /hora",draft.yellowHour){change(draft.copy(yellowHour=it))}
+                        PlanNumber(invalid,"Ámbar /km",draft.yellowKm,required=true){change(draft.copy(yellowKm=it))}
+                        PlanNumber(invalid,"Ámbar /hora",draft.yellowHour,required=true){change(draft.copy(yellowHour=it))}
                     }
                 }
             }
             StatePill("Rojo: por debajo del ámbar",AppColors.red)
             Text("Pago ofrecido · inDrive sin duración: solo /km",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
         }
-        if(setupStage==null || setupStage==InitialSetupStage.VEHICLE) AccordionCard("Vehículo y Combustible","${if(draft.vehicleType=="MOTO")"Moto" else "Auto"} · ${draft.efficiency} ${if(draft.energy==Energy.ELECTRIC)"km/kWh" else "km/L"} · ${draft.country.currency}",vehicle||setupStage!=null,{vehicle=!vehicle},setupStage==null) {
+        if(setupStage==null) AccordionCard("Vehículo y Combustible","Opcional · ${if(draft.vehicleType=="MOTO")"Moto" else "Auto"} · ${draft.efficiency} ${if(draft.energy==Energy.ELECTRIC)"km/kWh" else "km/L"} · ${draft.country.currency}",vehicle,{vehicle=!vehicle}) {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("AUTO" to "Auto","MOTO" to "Moto").forEach {(id,label)->FilterChip(draft.vehicleType==id,{change(draft.copy(vehicleType=id))},label={Text(label)})}}
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Country.entries.forEach {c->FilterChip(draft.country==c,{change(draft.copy(country=c,enabled=(if(c==Country.CL)draft.enabled-Platform.DIDI else draft.enabled).ifEmpty {setOf(Platform.UBER)}))},label={Text("${if(c==Country.MX)"México" else "Chile"} · ${c.currency}")})}}
             Row(Modifier.horizontalScroll(rememberScrollState())){Energy.entries.forEach {e->FilterChip(draft.energy==e,{change(draft.copy(energy=e))},label={Text(when(e){Energy.GASOLINE->"Gasolina";Energy.PREMIUM->"Premium";Energy.DIESEL->"Diésel";Energy.GAS->"Gas";Energy.ELECTRIC->"Eléctrico"})})}}
             PlanNumber(invalid,"Rendimiento (${if(draft.energy==Energy.ELECTRIC)"km/kWh" else "km/L"})",BigDecimal.valueOf(draft.efficiency)){change(draft.copy(efficiency=it.toDouble()))}
             PlanNumber(invalid,"Precio energía (${draft.country.currency}/${if(draft.energy==Energy.ELECTRIC)"kWh" else "L"})",draft.energyPrice){change(draft.copy(energyPrice=it))}
         }
-        if(setupStage==null || setupStage==InitialSetupStage.COSTS) AccordionCard("Mantenimiento y Comisiones","${displayAmount(draft.maintenancePerKm,draft.country)}/km · Fijos ${displayAmount(draft.planning.fixedDaily,draft.country)}/día",costs||setupStage!=null,{costs=!costs},setupStage==null) {
+        if(setupStage==null) AccordionCard("Mantenimiento y Comisiones","Opcional · ${displayAmount(draft.maintenancePerKm,draft.country)}/km · Fijos ${displayAmount(draft.planning.fixedDaily,draft.country)}/día",costs,{costs=!costs}) {
             PlanNumber(invalid,"Mantenimiento /km",draft.maintenancePerKm){change(draft.copy(maintenancePerKm=it))}
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(servicePrice,{servicePrice=it},label={Text("Servicio ($)")},modifier=Modifier.weight(1f),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
@@ -157,16 +162,8 @@ import java.math.BigDecimal
                     Box(Modifier.weight(1f)){PlanNumber(invalid,"${p.label} (%)",(draft.commissions[p]?:BigDecimal.ZERO)*BigDecimal(100)){change(draft.copy(commissions=draft.commissions+(p to it.divide(BigDecimal(100)))))}}
                     Column(horizontalAlignment=Alignment.CenterHorizontally){Checkbox(draft.fareBases[p]==FareBasis.DRIVER_PAYMENT,{net->change(draft.copy(fareBases=draft.fareBases+(p to if(net)FareBasis.DRIVER_PAYMENT else FareBasis.GROSS_BEFORE_COMMISSION)))});Text("Ya neta",style=MaterialTheme.typography.labelSmall)}
                 }
-                if(setupStage!=null && p in draft.enabled) {
-                    Text("¿Qué importe muestra ${p.label}?",style=MaterialTheme.typography.bodySmall)
-                    Column {
-                        listOf(FareBasis.DRIVER_PAYMENT to "Pago al conductor",FareBasis.GROSS_BEFORE_COMMISSION to "Antes de comisión").forEach {(basis,label)->
-                            FilterChip(draft.fareBases[p]==basis,{change(draft.copy(fareBases=draft.fareBases+(p to basis)))},label={Text(label)},modifier=Modifier.testTag("setup_basis_${p.name}_${basis.name}"))
-                        }
-                    }
-                }
+
             }
-            if(setupStage==null) {
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){draft.enabled.forEach {p->FilterChip(selected==p.name,{selected=p.name;guidance=null},label={Text(p.label)})}}
             TextButton({attempt {guidance=FinancialPlanning.costGuidance(draft);vm.loadMarket(Platform.valueOf(selected),selectedRegion.takeIf {id->regions.any {it.id==id&&it.country==draft.country}},ServiceType.valueOf(selectedService),draft)}}){Text("Consultar mis costos y referencias")}
             guidance?.let {g->
@@ -186,9 +183,8 @@ import java.math.BigDecimal
                     else if(comparable?.availability!=Availability.AVAILABLE)Text("Sin referencia comparable por ${if(metric==MarketMetric.OFFER_PER_KM)"km" else "hora"}",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
             }
-            }
         }
-        if(setupStage==null || setupStage==InitialSetupStage.GOAL) AccordionCard("Meta Diaria","${displayAmount(draft.dailyGoal,draft.country)} libres · ${draft.planning.hours} h",goal||setupStage!=null,{goal=!goal},setupStage==null) {
+        if(setupStage==null) AccordionCard("Meta Diaria","Opcional · ${displayAmount(draft.dailyGoal,draft.country)} libres · ${draft.planning.hours} h",goal,{goal=!goal}) {
             PlanNumber(invalid,"Ganancia libre diaria (${draft.country.currency})",draft.dailyGoal){change(draft.copy(dailyGoal=it))}
             PlanNumber(invalid,"Horas diarias",draft.planning.hours){change(draft.copy(planning=draft.planning.copy(hours=it)))}
             PlanNumber(invalid,"Km diarios (opcional)",draft.planning.kilometres){change(draft.copy(planning=draft.planning.copy(kilometres=it)))}
@@ -197,33 +193,24 @@ import java.math.BigDecimal
             TextButton({change(config);invalid.clear()}){Text("Recuperar mis valores guardados")}
             TextButton({scope.launch{vm.prefs.previousConfig.first()?.let {change(it);invalid.clear()}?:run{error="Todavía no hay una configuración anterior"}}}){Text("Configuración anterior")}
         }
-        if(setupStage!=null) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            OutlinedButton({backSetup()},Modifier.weight(1f).testTag("setup_back")){Text("Atrás")}
+        if(setupStage!=null) {
             OutlinedButton({attempt {
-                when(setupStage) {
-                    InitialSetupStage.VEHICLE -> require(draft.efficiency.isFinite() && draft.efficiency>0 && draft.energyPrice>BigDecimal.ZERO){"Completa el rendimiento y el precio de energía con valores mayores que cero"}
-                    InitialSetupStage.COSTS -> {
-                        require(draft.enabled.isNotEmpty()){ "Selecciona al menos una plataforma" }
-                        require(draft.commissions.values.all {it>=BigDecimal.ZERO && it<BigDecimal.ONE}){"Las comisiones deben estar entre 0 y menos de 100%"}
-                        require(draft.enabled.all {draft.fareBases[it] in setOf(FareBasis.DRIVER_PAYMENT,FareBasis.GROSS_BEFORE_COMMISSION)}){"Indica qué importe muestra cada plataforma seleccionada"}
-                    }
-                    InitialSetupStage.GOAL -> FinancialPlanning.costGuidance(draft)
-                    InitialSetupStage.SIGNALS -> {draft.validate();confirm=true;return@attempt}
-                    else -> Unit
-                }
-                moveSetup(InitialSetupStage.entries[setupStage.ordinal+1],encoded)
-            }},Modifier.weight(1f).testTag("setup_next")){Text(if(setupStage==InitialSetupStage.SIGNALS)"Revisar y guardar" else "Continuar")}
+                draft.validate()
+                vm.saveConfig(draft,initialSetup=true){touched=false}
+            }},Modifier.fillMaxWidth().testTag("setup_next")){Text("Guardar semáforo y continuar")}
+            SignOutButton(vm,Modifier.fillMaxWidth())
         }
         PrivacyPolicyLink(vm)
     }
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("¿Aplicar estos valores?")},text={Text("Se guardarán tus reglas y se detendrá el radar. Tu historial conserva sus cálculos.")},confirmButton={TextButton({vm.saveConfig(draft){confirm=false;guidance=null;touched=false;if(setupStage!=null)moveSetup(InitialSetupStage.PERMISSIONS,null)}}){Text("Guardar cambios")}},dismissButton={TextButton({confirm=false}){Text("Seguir editando")}})
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("¿Aplicar estos valores?")},text={Text("Se guardarán tus reglas y se detendrá el radar. Tu historial conserva sus cálculos.")},confirmButton={TextButton({vm.saveConfig(draft){confirm=false;guidance=null;touched=false}}){Text("Guardar cambios")}},dismissButton={TextButton({confirm=false}){Text("Seguir editando")}})
 }
 private fun parsePlan(raw: String)=raw.trim().replace(',','.').toBigDecimalOrNull()?:throw IllegalArgumentException("Usa un número; por ejemplo 24.50")
-@Composable private fun PlanNumber(invalid: MutableMap<String,Boolean>, label: String, value: BigDecimal, onChange: (BigDecimal) -> Unit) {
+@Composable private fun PlanNumber(invalid: MutableMap<String,Boolean>, label: String, value: BigDecimal, required: Boolean = false, onChange: (BigDecimal) -> Unit) {
     val fieldKey=label.substringBefore('(').trim()
     var raw by rememberSaveable(fieldKey,value.toPlainString()){mutableStateOf(value.toPlainString())}
-    val parsed=raw.trim().replace(',','.').toBigDecimalOrNull()
+    fun parse(text: String)=if(!required && text.isBlank()) BigDecimal.ZERO else text.trim().replace(',','.').toBigDecimalOrNull()
+    val parsed=parse(raw)
     LaunchedEffect(fieldKey,raw){invalid[fieldKey]=parsed==null||parsed<BigDecimal.ZERO}
-    OutlinedTextField(raw,{raw=it;val number=it.trim().replace(',','.').toBigDecimalOrNull();invalid[fieldKey]=number==null||number<BigDecimal.ZERO;number?.let(onChange)},label={Text(label)},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(12.dp),
+    OutlinedTextField(raw,{raw=it;val number=parse(it);invalid[fieldKey]=number==null||number<BigDecimal.ZERO;number?.let(onChange)},label={Text(label)},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(12.dp),
         isError=parsed==null||parsed<BigDecimal.ZERO,colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=AppColors.surface,focusedContainerColor=AppColors.surface),supportingText=if(parsed==null||parsed<BigDecimal.ZERO){{Text("Número ≥ 0")}}else null,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
 }

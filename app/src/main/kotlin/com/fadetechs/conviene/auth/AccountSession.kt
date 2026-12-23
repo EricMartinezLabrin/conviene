@@ -45,6 +45,8 @@ import javax.inject.Singleton
             }
         }
         prefs.bindAccount(subject,importLegacy)
+        clearAccountNotifications(context)
+        schedulePushSync(context)
         pendingAccount.value=null
     }
     suspend fun token():String {
@@ -74,10 +76,12 @@ import javax.inject.Singleton
         val owner=expectedOwner ?: prefs.owner.first()
         if(prefs.owner.first()!=owner)return
         stopReaders(unexpected=true); db.marketQueue().clear(owner); prefs.clearIdentity(owner)
+        clearAccountNotifications(context)
     }
     suspend fun signOut() {
         stopReaders(); val owner=prefs.owner.first()
         db.marketQueue().clear(owner); prefs.clearIdentity()
+        clearAccountNotifications(context)
         if(BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) Clerk.auth.signOut()
     }
 }

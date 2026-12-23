@@ -4,6 +4,23 @@ import com.fadetechs.conviene.core.Entitlement
 
 internal const val DEVELOPMENT_ACCESS_MS = 86_400_000L
 
+internal enum class AnalysisAccess { ACTIVE, INACTIVE, UNAVAILABLE }
+
+/** Only a successful account lookup can justify offering a purchase after a cache miss. */
+internal suspend fun checkAnalysisAccess(
+    read: suspend () -> Entitlement,
+    refresh: suspend () -> Boolean,
+    now: () -> Long = System::currentTimeMillis
+): AnalysisAccess {
+    if (read().permitsAnalysis(now())) return AnalysisAccess.ACTIVE
+    val confirmed = refresh()
+    return when {
+        read().permitsAnalysis(now()) -> AnalysisAccess.ACTIVE
+        confirmed -> AnalysisAccess.INACTIVE
+        else -> AnalysisAccess.UNAVAILABLE
+    }
+}
+
 /** Independent sources: a failed or inactive Play purchase never removes server-granted access. */
 internal fun verifiedAccess(play: Entitlement, manual: Entitlement, now: Long, directDistribution: Boolean = false): Entitlement =
     // A manual APK may replace a Play installation: never reuse its cached purchase grant.

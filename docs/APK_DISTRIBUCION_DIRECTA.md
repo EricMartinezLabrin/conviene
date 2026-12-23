@@ -4,13 +4,13 @@
 
 Cuando se solicite **compilar una versión manual**, se utiliza la variante existente `direct` y se entrega únicamente el **APK firmado**. Conserva las funciones del proyecto; no muestra planes, compras, restauración ni administración de pagos de Google Play. La variante `release` para Play mantiene su comportamiento.
 
-El acceso de la versión manual depende exclusivamente de los días otorgados desde el admin a la cuenta autenticada. No acepta compras Play almacenadas por una instalación anterior ni acceso de desarrollo. Al pulsar Play sin acceso se abre Premium, donde se indica hablar con el distribuidor para comprar o renovar la mensualidad. El recorrido inicial y los avisos de vencimiento también indican ese canal.
+El acceso de la versión manual depende exclusivamente de los días otorgados desde el admin a la cuenta autenticada. No acepta compras Play almacenadas por una instalación anterior ni acceso de desarrollo. Al pulsar Play sin acceso guardado vigente, se consulta primero al servidor. Solo si confirma que no hay acceso se abre Premium, donde se indica hablar con el distribuidor para comprar o renovar la mensualidad. Si la consulta falla, se muestra un error de verificación para reintentar sin pedir otro pago.
 
 Para activar o renovar:
 
 1. El conductor inicia sesión en la app con su cuenta habitual.
 2. En el admin, el operador autorizado busca esa cuenta y registra la venta o concede los días usando el flujo comercial existente y su alcance de permisos.
-3. El conductor abre la app o pulsa **Actualizar acceso de mi cuenta** en Premium. Se consulta `/v1/account/access`; la conexión es necesaria para recibir días nuevos.
+3. El conductor abre la app, pulsa **Play** o usa **Actualizar acceso de mi cuenta** en Premium. Se consulta `/v1/account/access`; la conexión es necesaria para recibir días nuevos.
 4. Sin conexión se conserva únicamente la vigencia ya verificada, hasta 24 horas y nunca más allá del vencimiento. Si la verificación está pendiente, primero se debe actualizar el acceso; no implica necesariamente que deba pagar otra vez.
 
 No deshabilites `BILLING_ENABLED` en un servidor compartido con la versión de Play: la selección de compras se realiza en cada variante Android. El servidor debe mantener habilitado el módulo de administración comercial (`MARKET_ENABLED=true`).

@@ -22,12 +22,13 @@ object Profitability {
             return Evaluation(offer, config, if(rejected) Level.LOW else Level.UNKNOWN, ratedOnOfferedPayment = true, reasons = reasons)
         val income = offer.fare * (BigDecimal.ONE - FinancialPlanning.commission(config, offer.platform))
         val distance = BigDecimal.valueOf(km)
-        val energy = distance.divide(BigDecimal.valueOf(config.efficiency), MathContext.DECIMAL128) * config.energyPrice
+        val energy = if (config.efficiency > 0 && config.energyPrice > BigDecimal.ZERO)
+            distance.divide(BigDecimal.valueOf(config.efficiency), MathContext.DECIMAL128) * config.energyPrice else null
         val maintenance = distance * config.maintenancePerKm
         val other = distance * config.planning.otherPerKm
-        val net = income - energy - maintenance - other
-        val perKm = net.divide(distance, MathContext.DECIMAL128)
-        val perHour = min?.let { net.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(it), MathContext.DECIMAL128) }
+        val net = energy?.let { income - it - maintenance - other }
+        val perKm = net?.divide(distance, MathContext.DECIMAL128)
+        val perHour = min?.let { minutes -> net?.multiply(BigDecimal(60))?.divide(BigDecimal.valueOf(minutes), MathContext.DECIMAL128) }
         val offeredKm = offer.fare.divide(distance, MathContext.DECIMAL128)
         val offeredHour = min?.let { offer.fare.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(it), MathContext.DECIMAL128) }
         val level = when {
@@ -42,21 +43,22 @@ object Profitability {
 }
 
 data class FinancialSummary(
-    val income: BigDecimal, val estimatedCosts: BigDecimal, val expenses: BigDecimal,
-    val estimatedNet: BigDecimal, val cashNet: BigDecimal, val totalKm: Double,
+    val income: BigDecimal, val estimatedCosts: BigDecimal?, val expenses: BigDecimal,
+    val estimatedNet: BigDecimal?, val cashNet: BigDecimal, val totalKm: Double,
     val totalMinutes: Double, val completedTrips: Int, val completeDurations: Boolean = true, val pendingIncomeTrips: Int = 0
 ) {
-    val perKm get() = if (pendingIncomeTrips == 0 && totalKm > 0) estimatedNet.divide(BigDecimal.valueOf(totalKm), MathContext.DECIMAL128) else null
-    val perHour get() = if (pendingIncomeTrips == 0 && completeDurations && totalMinutes > 0) estimatedNet.multiply(BigDecimal(60)).divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
+    val perKm get() = if (pendingIncomeTrips == 0 && totalKm > 0) estimatedNet?.divide(BigDecimal.valueOf(totalKm), MathContext.DECIMAL128) else null
+    val perHour get() = if (pendingIncomeTrips == 0 && completeDurations && totalMinutes > 0) estimatedNet?.multiply(BigDecimal(60))?.divide(BigDecimal.valueOf(totalMinutes), MathContext.DECIMAL128) else null
 }
 object Finance {
     fun summarize(trips: List<Trip>, expenses: List<Expense>, extras: List<ExtraIncome>): FinancialSummary {
         val completed = trips.filter { it.status == TripStatus.COMPLETED && !it.evaluation.offer.simulated }
         val priced = completed.filter { it.incomeConfirmed }
         val income = priced.fold(BigDecimal.ZERO) { acc, t -> acc + t.recordedIncome!! } + extras.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
-        val costs = priced.fold(BigDecimal.ZERO) { acc, t -> acc + (t.evaluation.energyCost ?: BigDecimal.ZERO) + (t.evaluation.maintenanceCost ?: BigDecimal.ZERO) + t.evaluation.otherOperatingCost }
+        val costs = if (priced.any { it.evaluation.energyCost == null || it.evaluation.maintenanceCost == null }) null
+            else priced.fold(BigDecimal.ZERO) { acc, t -> acc + t.evaluation.energyCost!! + t.evaluation.maintenanceCost!! + t.evaluation.otherOperatingCost }
         val spent = expenses.fold(BigDecimal.ZERO) { a, e -> a + e.amount }
-        return FinancialSummary(income, costs, spent, income - costs, income - spent,
+        return FinancialSummary(income, costs, spent, costs?.let { income - it }, income - spent,
             completed.sumOf { it.evaluation.offer.totalKm ?: 0.0 }, completed.sumOf { it.evaluation.offer.totalMinutes ?: 0.0 }, completed.size,
             completed.all { it.evaluation.offer.totalMinutes != null }, completed.size - priced.size)
     }

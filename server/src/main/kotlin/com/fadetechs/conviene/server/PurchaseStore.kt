@@ -15,6 +15,8 @@ class PurchaseStore(url: String, user: String, password: String) : AutoCloseable
             s.execute("CREATE TABLE IF NOT EXISTS notification_receipts (message_id TEXT PRIMARY KEY, received_at BIGINT NOT NULL)")
             s.execute("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS account_hash TEXT, ADD COLUMN IF NOT EXISTS access_kind TEXT NOT NULL DEFAULT 'UNKNOWN', ADD COLUMN IF NOT EXISTS promotion BOOLEAN NOT NULL DEFAULT FALSE, ADD COLUMN IF NOT EXISTS test_purchase BOOLEAN NOT NULL DEFAULT FALSE")
             s.execute("CREATE INDEX IF NOT EXISTS subscriptions_account_hash ON subscriptions(account_hash)")
+            s.execute("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS ever_active BOOLEAN NOT NULL DEFAULT FALSE")
+            s.execute("UPDATE subscriptions SET ever_active=TRUE WHERE NOT ever_active AND (active OR state IN ('SUBSCRIPTION_STATE_EXPIRED','SUBSCRIPTION_STATE_CANCELED','SUBSCRIPTION_STATE_IN_GRACE_PERIOD','SUBSCRIPTION_STATE_ON_HOLD','SUBSCRIPTION_STATE_PAUSED'))")
         } }
     }
     suspend fun save(token: String, value: VerifiedPurchase, messageId: String? = null): Entitlement = withContext(Dispatchers.IO) {
@@ -43,8 +45,17 @@ class PurchaseStore(url: String, user: String, password: String) : AutoCloseable
                 val result = c.prepareStatement("SELECT active,expires_at,checked_at,state FROM subscriptions WHERE token_hash=?").use { s ->
                     s.setString(1, hash(token)); s.executeQuery().use { r -> check(r.next()); Entitlement(r.getBoolean(1), r.getLong(2), r.getLong(3), r.getString(4)) }
                 }
+                if(value.entitlement.active || result.active || value.entitlement.status in setOf("SUBSCRIPTION_STATE_EXPIRED","SUBSCRIPTION_STATE_CANCELED","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_ON_HOLD","SUBSCRIPTION_STATE_PAUSED")) c.prepareStatement("UPDATE subscriptions SET ever_active=TRUE WHERE token_hash=?").use { s ->
+                    s.setString(1,hash(token)); s.executeUpdate()
+                }
                 c.commit(); result
             } catch(e: Exception) { c.rollback(); throw e }
+        }
+    }
+    internal fun hasEverPremium(subject: String): Boolean = pool.connection.use { c ->
+        c.prepareStatement("SELECT EXISTS(SELECT 1 FROM subscriptions WHERE account_hash=? AND product=? AND ever_active)").use { s ->
+            s.setString(1,hash(subject)); s.setString(2,PRODUCT)
+            s.executeQuery().use { r -> r.next(); r.getBoolean(1) }
         }
     }
     internal fun accountSources(subjects: List<String>): Map<String, List<AccessSource>> {

@@ -5,6 +5,22 @@ import { recentDayFilters } from "./analytics.ts";
 import { activityDays, pagesFor } from "./dashboard.ts";
 import { knownTotal, offerRecordsPath, resultLimits } from "./offerRecords.ts";
 
+test("notifications are available to commercial roles and setup failures use product language", async () => {
+  for (const role of ["SUPERADMIN", "LEADER", "SELLER"] as const) assert.ok(pagesFor({subject:"user_test",role}).some(page => page.id === "notifications"));
+  const original = globalThis.fetch;
+  try {
+    const api = makeApi("https://example.test", async () => "session");
+    for (const code of ["PUSH_DISABLED", "PUSH_NO_RECIPIENTS", "PUSH_REQUEST_CONFLICT", "PUSH_AUDIENCE_TOO_LARGE"]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({error:code}), {status:409});
+      await assert.rejects(() => api("/v1/admin/notifications", "POST", {}), error => {
+        assert.ok(error instanceof Error);
+        assert.doesNotMatch(error.message, /firebase|fcm|credentials|_KEY|_ID/i);
+        return true;
+      });
+    }
+  } finally { globalThis.fetch = original; }
+});
+
 test("team removal failures explain protected accounts dependencies and explicit restoration", async () => {
   const original = globalThis.fetch;
   try {
@@ -100,7 +116,7 @@ test("dashboard navigation preserves role scopes and hides global data from comm
     ])
       assert.ok(!pages(role).includes(globalPage));
   assert.ok(!pages("SELLER").includes("team"));
-  assert.deepEqual(pages("SELLER"), ["overview", "sales", "customers"]);
+  assert.deepEqual(pages("SELLER"), ["overview", "sales", "customers", "notifications"]);
 });
 
 test("dashboard activity counts loaded non-voided records without treating money as a shared currency", () => {

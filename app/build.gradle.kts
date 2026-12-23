@@ -9,6 +9,8 @@ plugins {
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
 }
+val pushConfigured = file("google-services.json").isFile
+if(pushConfigured) apply(plugin = "com.google.gms.google-services")
 // Public endpoints are injected per build (-PbillingApiUrl=..., -PprivacyPolicyUrl=...); nothing secret belongs here.
 val localConfiguration = Properties().apply {
     rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
@@ -36,6 +38,7 @@ android {
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${privacyPolicyUrl}\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${clerkKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("boolean", "DIRECT_DISTRIBUTION", "false")
+        buildConfigField("boolean", "PUSH_CONFIGURED", pushConfigured.toString())
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -77,6 +80,7 @@ val checkReleaseConfiguration by tasks.registering {
 }
 tasks.configureEach { if (name in setOf("preReleaseBuild", "preDirectBuild")) dependsOn(checkReleaseConfiguration) }
 dependencies {
+    implementation("com.google.firebase:firebase-messaging:24.1.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))

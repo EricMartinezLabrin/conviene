@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
-import com.fadetechs.conviene.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
@@ -30,60 +29,31 @@ import kotlinx.coroutines.withContext
 @Composable internal fun FirstRunSetup(vm: AppViewModel, config: DriverConfig, progress: InitialSetupProgress,
     overlay: () -> Unit, accessibility: () -> Unit, notifications: () -> Unit) {
     val country by vm.prefs.accountCountry.collectAsStateWithLifecycle(initialValue=null)
-    fun move(stage: InitialSetupStage, draft: String? = null) {
+    fun move(stage: InitialSetupStage) {
         vm.action(false) {
             withContext(OwnerScope(progress.owner)) {
-                if(draft!=null) vm.prefs.saveWizardDraft(draft)
                 vm.prefs.saveInitialSetupStage(stage)
             }
         }
     }
     val stage=progress.stage
-    if(stage==InitialSetupStage.PERMISSIONS || stage==InitialSetupStage.TOUR) BackHandler {move(InitialSetupStage.entries[stage.ordinal-1])}
+    if(stage==InitialSetupStage.PERMISSIONS) BackHandler {move(InitialSetupStage.SIGNALS)}
     Surface(Modifier.fillMaxSize(),color=AppColors.canvas,contentColor=AppColors.cream) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("first_run_setup")) {
             Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Primeros pasos · ${stage.ordinal+1} de ${InitialSetupStage.COMPLETE.ordinal}",modifier=Modifier.testTag("setup_stage"),style=MaterialTheme.typography.labelLarge)
-                LinearProgressIndicator(progress={ (stage.ordinal+1).toFloat()/InitialSetupStage.COMPLETE.ordinal },modifier=Modifier.fillMaxWidth(),color=AppColors.green,trackColor=AppColors.surface)
+                Text("Primeros pasos · ${if(stage==InitialSetupStage.SIGNALS) 1 else 2} de 2",modifier=Modifier.testTag("setup_stage"),style=MaterialTheme.typography.labelLarge)
+                LinearProgressIndicator(progress={ if(stage==InitialSetupStage.SIGNALS) .5f else 1f },modifier=Modifier.fillMaxWidth(),color=AppColors.green,trackColor=AppColors.surface)
             }
-            if(stage in setOf(InitialSetupStage.VEHICLE,InitialSetupStage.COSTS,InitialSetupStage.GOAL,InitialSetupStage.SIGNALS)) {
+            if(stage==InitialSetupStage.SIGNALS) {
                 val selectedCountry=country ?: config.country
                 val seed=if(config.configured) config else config.copy(country=selectedCountry,
                     enabled=if(selectedCountry==Country.CL) config.enabled-Platform.DIDI else config.enabled)
                 Box(Modifier.weight(1f)) {
-                    RulesEditor(vm,seed,{},{},stage,progress.owner,::move)
+                    RulesEditor(vm,seed,{},{},stage,progress.owner)
                 }
             } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                when(stage) {
-                    InitialSetupStage.WELCOME -> {
-                        PageTitle("Bienvenido a Conviene","TU PRIMER RECORRIDO",AppColors.green)
-                        Text("Vamos a preparar la app para tu vehículo y tu forma de trabajar.")
-                        Text("1. Completa vehículo, energía y costos.\n2. Elige plataformas, meta y semáforos.\n3. Revisa los permisos y conoce las pantallas principales.")
-                        Text("Tu avance se guarda en esta cuenta. Puedes cerrar la app y continuar después.",color=AppColors.muted)
-                        OutlinedButton({move(InitialSetupStage.VEHICLE)},Modifier.fillMaxWidth().testTag("setup_begin")){Text("Empezar configuración")}
-                        SignOutButton(vm,Modifier.fillMaxWidth())
-                    }
-                    InitialSetupStage.PERMISSIONS -> SetupPermissions(vm,overlay,accessibility,notifications,
-                        back={move(InitialSetupStage.SIGNALS)},next={move(InitialSetupStage.TOUR)})
-                    InitialSetupStage.TOUR -> {
-                        PageTitle("Conoce tu app","TU CONFIGURACIÓN ESTÁ GUARDADA",AppColors.green)
-                        Text("Radar",style=MaterialTheme.typography.titleMedium)
-                        Text(if(BuildConfig.DIRECT_DISTRIBUTION)
-                            "Pulsa Play para analizar ofertas. La tarjeta indica Conviene, Aceptable o No conviene. Para comprar o renovar tu mensualidad, habla con tu distribuidor y actualiza el acceso de tu cuenta en Premium. Si faltan permisos, la app te pedirá revisarlos."
-                        else "Pulsa Play para analizar ofertas. La tarjeta indica Conviene, Aceptable o No conviene. Si falta acceso Premium, podrás seleccionar un plan; si faltan permisos, la app te pedirá revisarlos.")
-                        Text("Finanzas",style=MaterialTheme.typography.titleMedium)
-                        Text("Consulta viajes, gastos, propinas y tu avance. Confirma el ingreso final de los viajes pendientes para completar tus registros.")
-                        Text("Mercado",style=MaterialTheme.typography.titleMedium)
-                        Text("Consulta referencias disponibles de tu zona. Compartir estadísticas es opcional y se decide por separado.")
-                        Text("Reglas",style=MaterialTheme.typography.titleMedium)
-                        Text("Aquí podrás modificar vehículo, costos, meta y semáforos cuando cambie tu forma de trabajar.")
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton({move(InitialSetupStage.PERMISSIONS)},Modifier.weight(1f).testTag("setup_back")){Text("Atrás")}
-                            OutlinedButton({move(InitialSetupStage.COMPLETE)},Modifier.weight(1f).testTag("setup_finish")){Text("Ir al radar")}
-                        }
-                    }
-                    else -> Unit
-                }
+                SetupPermissions(vm,overlay,accessibility,notifications,
+                    back={move(InitialSetupStage.SIGNALS)},next={move(InitialSetupStage.COMPLETE)})
                 PrivacyPolicyLink(vm)
             }
         }

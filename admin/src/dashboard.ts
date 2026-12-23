@@ -84,6 +84,7 @@ export function pagesFor(actor: Actor): Page[] {
       icon: "users",
       tone: "lilac",
     },
+    { id: "notifications", label: "Notificaciones", group: "Tu operación", icon: "pulse", tone: "blue" },
     ...(actor.role !== "SELLER"
       ? [
           {

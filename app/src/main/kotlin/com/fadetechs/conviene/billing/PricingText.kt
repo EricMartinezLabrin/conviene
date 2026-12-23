@@ -10,6 +10,14 @@ internal enum class Recurrence { INFINITE, FINITE, ONCE, UNKNOWN }
 internal data class PricePhase(val formattedPrice: String, val billingPeriod: String, val priceAmountMicros: Long,
     val billingCycleCount: Int, val recurrence: Recurrence, val currencyCode: String = "")
 
+internal fun offersSevenDayTrial(phases: List<PricePhase>): Boolean = phases.firstOrNull()?.let {
+    it.priceAmountMicros==0L && it.recurrence in setOf(Recurrence.FINITE,Recurrence.ONCE) &&
+        it.billingPeriod in setOf("P7D","P1W") && (it.recurrence==Recurrence.ONCE || it.billingCycleCount==1)
+} == true
+
+internal fun showTrialBanner(history: com.fadetechs.conviene.core.PremiumHistory?, active: Boolean, eligibleOffer: Boolean): Boolean =
+    history?.complete==true && !history.everPremium && !active && eligibleOffer
+
 /** Compare ordinary renewal prices, never free trials or introductory discounts. */
 internal fun annualSavingsPercent(monthly: List<PricePhase>, annual: List<PricePhase>): Int? {
     val month = monthly.lastOrNull { it.recurrence == Recurrence.INFINITE && it.billingPeriod == "P1M" } ?: return null

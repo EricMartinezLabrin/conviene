@@ -228,7 +228,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
     private fun staff(c: Connection, subject: String, includeDeleted: Boolean = false): StaffMember? = c.prepareStatement("SELECT * FROM market.staff WHERE subject=?${if (includeDeleted) "" else " AND deleted_at IS NULL"}").use { s ->
         s.setString(1, subject); s.executeQuery().use { r -> if (r.next()) StaffMember(r.getString("subject"), r.getString("name"), r.getString("role"), Country.valueOf(r.getString("country")), r.getString("parent"), r.getBoolean("active"), deletedAt=(r.getObject("deleted_at") as? Number)?.toLong()) else null }
     }
-    private fun actor(c: Connection, principal: MarketPrincipal): CommerceActor {
+    internal fun actor(c: Connection, principal: MarketPrincipal): CommerceActor {
         if (principal.role == "admin") return CommerceActor(principal.subject, "SUPERADMIN")
         val member = staff(c, principal.subject) ?: throw MarketFailure(403, "COMMERCIAL_ACCESS_REQUIRED")
         if (!member.active) throw MarketFailure(403, "STAFF_DISABLED")
@@ -237,6 +237,8 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         return CommerceActor(member.subject, member.role, member.country, member.parent, parent?.role ?: "SUPERADMIN")
     }
     fun actor(principal: MarketPrincipal): CommerceActor = store.transaction(true) { actor(it, principal) }
+    internal fun notificationActor(c: Connection, subject: String): CommerceActor =
+        actor(c,MarketPrincipal(subject,if(subject in adminSubjects) "admin" else "driver"))
     fun hasStaff(subject: String): Boolean = store.transaction(true) { staff(it,subject)!=null }
     /** Returns null only for ordinary drivers; disabled staff fail closed, even through public analytics routes. */
     fun limitAnalytics(principal: MarketPrincipal, filter: AnalyticsFilter) {
@@ -377,7 +379,7 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
         audit(c, who, if (old?.deletedAt != null) "MEMBER_RESTORED" else "STAFF", value.subject); value
     }
     private fun customer(r: ResultSet) = Customer(r.getString("id"), r.getString("subject"), r.getString("name"), Country.valueOf(r.getString("country")), r.getString("email"), r.getString("phone"), r.getString("seller"))
-    private fun customerScope(who: CommerceActor, countryVisibility: Boolean = false): Pair<String, List<String>> {
+    internal fun customerScope(who: CommerceActor, countryVisibility: Boolean = false): Pair<String, List<String>> {
         val own = scope(who, "c"); val sales = scope(who, "s")
         if(countryVisibility && who.role == "LEADER") return "(c.country=? OR ${own.first} OR EXISTS (SELECT 1 FROM market.sales s WHERE s.customer=c.id AND ${sales.first}))" to listOf(who.country!!.name) + own.second + sales.second
         return "(${own.first} OR EXISTS (SELECT 1 FROM market.sales s WHERE s.customer=c.id AND ${sales.first}))" to own.second + sales.second
@@ -553,6 +555,15 @@ class CommerceStore(private val store: MarketStore, private val adminSubjects: S
             if (s.executeUpdate() != 1) throw MarketFailure(404, "SALE_NOT_FOUND")
         }
         audit(c, who, "VOID", id)
+    }
+    fun premiumHistory(subject: String): PremiumHistory {
+        val manual=store.transaction(true) { c ->
+            c.prepareStatement("SELECT EXISTS(SELECT 1 FROM market.sales s JOIN market.customers c ON c.id=s.customer WHERE c.subject=? AND s.starts_at<=? AND s.expires_at>s.starts_at AND (s.voided_at IS NULL OR s.voided_at>s.starts_at))").use { s ->
+                s.setString(1,subject); s.setLong(2,System.currentTimeMillis())
+                s.executeQuery().use { r -> r.next(); r.getBoolean(1) }
+            }
+        }
+        return PremiumHistory(manual || purchases?.hasEverPremium(subject)==true,purchases!=null)
     }
     fun entitlement(subject: String): Entitlement = store.transaction(true) { c ->
         val now = System.currentTimeMillis()

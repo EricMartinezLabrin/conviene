@@ -8,12 +8,16 @@ import com.fadetechs.conviene.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fadetechs.conviene.billing.Subscriptions
+import com.fadetechs.conviene.billing.AnalysisAccess
+import com.fadetechs.conviene.billing.checkAnalysisAccess
 import com.fadetechs.conviene.core.*
 import com.fadetechs.conviene.data.*
 import com.fadetechs.conviene.service.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 @HiltViewModel class AppViewModel @Inject constructor(application: Application, val prefs: Preferences, val repository: LedgerRepository,
@@ -45,6 +49,7 @@ import javax.inject.Inject
     val error = MutableStateFlow<String?>(null)
     val editTripId = MutableStateFlow<String?>(null)
     val reviewRadarRequested = MutableStateFlow(false)
+    val inboxRequested = MutableStateFlow(false)
     fun checkInterruptedRadar() {
         viewModelScope.launch {
             try {
@@ -59,6 +64,9 @@ import javax.inject.Inject
     val marketResults=MutableStateFlow<Map<MarketMetric,AnalyticsResult>>(emptyMap())
     val marketMessage=MutableStateFlow("")
     val accessMessage=MutableStateFlow("")
+    val premiumHistory=MutableStateFlow<PremiumHistory?>(null)
+    val checkingAccess=MutableStateFlow(false)
+    private val accessMutex=Mutex()
     private suspend fun syncAccountProfile(owner: String) = withContext(OwnerScope(owner)) {
         val country=prefs.accountCountry.first() ?: return@withContext
         marketClient.send<AccountCountry,AccountCountry>("PUT","/v1/account/profile",AccountCountry(country))
@@ -66,16 +74,52 @@ import javax.inject.Inject
     fun refreshAccountAccess() = viewModelScope.launch {
         if(prefs.account.first()==null)return@launch
         val owner=prefs.owner.first()
-        val profileSynced=try {syncAccountProfile(owner);true}
-            catch(e:CancellationException) {throw e}
-            catch(_:Exception) {false}
+        updateAccountAccess(owner)
         try {
-            val value=marketClient.get<Entitlement>("/v1/account/access")
-            prefs.saveManualAccess(value,owner)
-            accessMessage.value=if(value.active) "Acceso de tu cuenta actualizado" else "Sin días de acceso adicionales en tu cuenta"
-            if(!profileSynced) accessMessage.value+=". País pendiente de sincronizar; vuelve a actualizar con conexión."
+            val history=withContext(OwnerScope(owner)) { marketClient.get<PremiumHistory>("/v1/account/premium-history") }
+            if(prefs.owner.first()==owner) premiumHistory.value=history
+        } catch(e:CancellationException) {throw e}
+        catch(_:Exception) {if(prefs.owner.first()==owner) premiumHistory.value=null}
+        // Profile synchronization must not delay or prevent an access lookup.
+        try {syncAccountProfile(owner)}
+        catch(e:CancellationException) {throw e}
+        catch(_:Exception) { /* Retry on the next account refresh. */ }
+    }
+    private suspend fun updateAccountAccess(owner: String): Boolean = accessMutex.withLock {
+        try {
+            withContext(OwnerScope(owner)) {
+                require(prefs.owner.first()==owner) { "La cuenta cambió" }
+                val value=marketClient.get<Entitlement>("/v1/account/access")
+                prefs.saveManualAccess(value,owner)
+                accessMessage.value=if(value.active) "Acceso de tu cuenta actualizado" else "Sin días de acceso adicionales en tu cuenta"
+            }
+            true
         } catch(e:CancellationException){throw e}
-        catch(_:Exception){accessMessage.value="No se pudo actualizar el acceso de tu cuenta; se conserva la última verificación vigente"}
+        catch(_:Exception){
+            if(prefs.owner.first()==owner) accessMessage.value="No se pudo actualizar el acceso de tu cuenta; se conserva la última verificación vigente"
+            false
+        }
+    }
+    private suspend fun analysisAccess(owner: String): AnalysisAccess {
+        val result=checkAnalysisAccess({prefs.entitlement.first()},{updateAccountAccess(owner)})
+        require(prefs.owner.first()==owner) { "La cuenta cambió; vuelve a abrir la operación" }
+        return result
+    }
+    fun prepareRadarStart(ready: () -> Unit, purchase: () -> Unit) {
+        if(checkingAccess.value || radar.starting.value)return
+        checkingAccess.value=true
+        viewModelScope.launch {
+            try {
+                require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
+                when(analysisAccess(prefs.owner.first())) {
+                    AnalysisAccess.ACTIVE -> ready()
+                    AnalysisAccess.INACTIVE -> purchase()
+                    AnalysisAccess.UNAVAILABLE -> error.value="No se pudo comprobar el acceso de tu cuenta. Revisa tu conexión y vuelve a iniciar el radar."
+                }
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){error.value=e.message ?: "No se pudo comprobar el acceso de tu cuenta"}
+            finally {checkingAccess.value=false}
+        }
     }
     fun loadRegions() = viewModelScope.launch {try {prefs.saveMarketRegions(marketClient.get("/v1/market/regions"));prefs.saveMarketPolicy(marketClient.get("/v1/market/policy"))}catch(e:CancellationException){throw e}catch(_:Exception){/* Cached catalog remains available offline. */}}
     fun loadMarket(platform:Platform,region:String?=null,service:ServiceType=ServiceType.UNKNOWN,draft:DriverConfig?=null) = viewModelScope.launch {
@@ -100,26 +144,32 @@ import javax.inject.Inject
         }
         if(prefs.owner.first()==owner) marketResults.value=results
     }
-    init {viewModelScope.launch {combine(prefs.account,prefs.accountCountry) { account,country -> account to country }.collectLatest { (account,_) -> if(account!=null) {subscriptions.connect();refreshAccountAccess()} }}}
+    init {viewModelScope.launch {combine(prefs.account,prefs.accountCountry) { account,country -> account to country }.collectLatest { (account,_) ->
+        premiumHistory.value=null
+        if(account!=null) {subscriptions.connect();refreshAccountAccess()}
+    }}}
     fun action(paid: Boolean = true, block: suspend () -> Unit):Job {
         val owner=accountSession.account.value?.let(::accountOwner) ?: "legacy"
         return viewModelScope.launch(OwnerScope(owner)) {
         try {
-            if (paid) require(prefs.entitlement.first().permitsAnalysis(System.currentTimeMillis())) {
+            require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
+            require(prefs.owner.first()==owner){"La cuenta cambió; vuelve a abrir la operación"}
+            if (paid) require(analysisAccess(owner).also {
+                check(it!=AnalysisAccess.UNAVAILABLE) { "No se pudo comprobar el acceso de tu cuenta. Revisa tu conexión y vuelve a intentarlo." }
+            }==AnalysisAccess.ACTIVE) {
                 if (BuildConfig.DIRECT_DISTRIBUTION) "Habla con tu distribuidor para comprar o renovar tu mensualidad. Después pulsa Actualizar acceso de mi cuenta en Premium."
                 else "Activa una prueba o suscripción y verifica tu acceso"
             }
-            require(prefs.account.first()!=null) { "Inicia sesión en Conviene" }
             require(prefs.owner.first()==owner){"La cuenta cambió; vuelve a abrir la operación"}
             block()
         } catch(e:CancellationException){throw e}
         catch (e: Exception) { error.value = e.message ?: "No se pudo completar la operación" }
         }
     }
-    fun saveConfig(value: DriverConfig, done: () -> Unit) = action(false) {
+    fun saveConfig(value: DriverConfig, initialSetup: Boolean = false, done: () -> Unit) = action(false) {
         radar.stop("Configuración actualizada; inicia nuevamente el detector")
         getApplication<Application>().stopService(Intent(getApplication(), RadarService::class.java))
-        prefs.saveConfig(value); prefs.confirmAccountCountry(value.country); done()
+        prefs.saveConfig(value,if(initialSetup) InitialSetupStage.PERMISSIONS else null); prefs.confirmAccountCountry(value.country); done()
     }
     fun startRadar(simulation: Boolean = false): Job? {
         if(!radar.beginStart()) return null

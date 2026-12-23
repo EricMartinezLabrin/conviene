@@ -70,6 +70,32 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
         }
     }
     private val identityKey=stringPreferencesKey("local_identity_v1")
+    private val inboxKey=stringPreferencesKey("account_inbox_v1")
+    val inbox: Flow<AccountInbox> = context.preferences.data.map { p ->
+        val owner=LocalIdentity.open(p[identityKey])?.let(::accountOwner) ?: "legacy"
+        AccountInbox(owner, if(owner=="legacy") emptyList() else p[scoped(p,inboxKey)]?.let { codec.decodeFromString<List<InboxMessage>>(it) }.orEmpty())
+    }.distinctUntilChanged()
+    suspend fun receiveMessage(owner: String, message: InboxMessage): Boolean {
+        var added=false
+        context.preferences.edit { p ->
+            if(owner!="legacy" && LocalIdentity.open(p[identityKey])?.let(::accountOwner)==owner) {
+                val key=scoped(p,inboxKey)
+                val messages=p[key]?.let { codec.decodeFromString<List<InboxMessage>>(it) }.orEmpty()
+                added=messages.none { it.id==message.id }
+                if(added) p[key]=codec.encodeToString(messages.receive(message))
+            }
+        }
+        return added
+    }
+    suspend fun readMessage(owner: String, id: String) {
+        kotlinx.coroutines.withContext(OwnerScope(owner)) {
+            editForAccount { p ->
+                val key=scoped(p,inboxKey)
+                val messages=p[key]?.let { codec.decodeFromString<List<InboxMessage>>(it) }.orEmpty()
+                p[key]=codec.encodeToString(messages.map { if(it.id==id) it.copy(read=true) else it })
+            }
+        }
+    }
     val account:Flow<String?> = context.preferences.data.map { LocalIdentity.open(it[identityKey]) }.distinctUntilChanged()
     val owner:Flow<String> = account.map { subject -> subject?.let(::accountOwner) ?: "legacy" }.distinctUntilChanged()
     private fun scoped(p:androidx.datastore.preferences.core.Preferences,key:androidx.datastore.preferences.core.Preferences.Key<String>) =
@@ -120,12 +146,11 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     private val initialSetupKey=stringPreferencesKey("initial_setup_stage")
     val initialSetupProgress: Flow<InitialSetupProgress> = context.preferences.data.map { p ->
         val configured=p[scoped(p,configKey)]?.let {codec.decodeFromString<DriverConfig>(it).configured} == true
-        val stage=p[scoped(p,initialSetupKey)]?.let {runCatching {InitialSetupStage.valueOf(it)}.getOrNull()}
-            ?: if(configured) InitialSetupStage.COMPLETE else InitialSetupStage.WELCOME
+        val stage=initialSetupStage(p[scoped(p,initialSetupKey)],configured)
         InitialSetupProgress(LocalIdentity.open(p[identityKey])?.let(::accountOwner) ?: "legacy",stage)
     }.distinctUntilChanged()
     suspend fun saveInitialSetupStage(stage: InitialSetupStage) { editForAccount { p ->
-        if(stage==InitialSetupStage.COMPLETE) require(p[scoped(p,configKey)]?.let {codec.decodeFromString<DriverConfig>(it).configured} == true) {"Completa primero los datos del vehículo"}
+        if(stage==InitialSetupStage.COMPLETE) require(p[scoped(p,configKey)]?.let {codec.decodeFromString<DriverConfig>(it).configured} == true) {"Completa primero el semáforo"}
         p[scoped(p,initialSetupKey)]=stage.name
     } }
     val wizardDraft:Flow<String?> = context.preferences.data.map {p->p[scoped(p,wizardDraftKey)]}
@@ -153,9 +178,10 @@ abstract class ConvieneDatabase : RoomDatabase() { abstract fun records(): Recor
     }
     val parking: Flow<Parking?> = context.preferences.data.map { p -> p[scoped(p,parkingKey)]?.let { runCatching { codec.decodeFromString<Parking>(it) }.getOrNull() } }
     val previousConfig:Flow<DriverConfig?> = context.preferences.data.map { p -> p[scoped(p,stringPreferencesKey("previous_config"))]?.let { codec.decodeFromString<DriverConfig>(it) } }
-    suspend fun saveConfig(config: DriverConfig) { config.validate(); editForAccount { p ->
+    suspend fun saveConfig(config: DriverConfig, nextSetupStage: InitialSetupStage? = null) { config.validate(); editForAccount { p ->
         p[scoped(p,configKey)]?.let { p[scoped(p,stringPreferencesKey("previous_config"))]=it }
         p[scoped(p,configKey)] = codec.encodeToString(config.copy(configured = true))
+        if(nextSetupStage!=null) p[scoped(p,initialSetupKey)]=nextSetupStage.name
         p.remove(scoped(p,wizardDraftKey))
     } }
     suspend fun savePosition(x: Int, y: Int, expectedOwner:String?=null) { editForAccount { p ->

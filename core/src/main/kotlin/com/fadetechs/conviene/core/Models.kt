@@ -57,15 +57,15 @@ fun BigDecimal.money(country: Country) = setScale(country.decimals, RoundingMode
     val vehicleType: String = "AUTO"
 ) {
     fun validate() {
-        require(efficiency.isFinite() && efficiency > 0) { "El rendimiento debe ser mayor que cero" }
-        require(energyPrice > BigDecimal.ZERO) { "Ingresa el precio de energía" }
+        require(efficiency.isFinite() && efficiency >= 0) { "El rendimiento no puede ser negativo" }
+        require(energyPrice >= BigDecimal.ZERO) { "El precio de energía no puede ser negativo" }
         require(maintenancePerKm >= BigDecimal.ZERO) { "El mantenimiento no puede ser negativo" }
         require(planning.otherPerKm >= BigDecimal.ZERO && planning.fixedDaily >= BigDecimal.ZERO) { "Los gastos adicionales no pueden ser negativos" }
         require(planning.hours>=BigDecimal.ZERO && planning.hours<=BigDecimal(24) && planning.kilometres>=BigDecimal.ZERO){"Revisa las horas (0 a 24) y los kilómetros de la jornada"}
         require(yellowKm > BigDecimal.ZERO && yellowHour >= BigDecimal.ZERO &&
             (enabled.none { it != Platform.INDRIVE } || yellowHour > BigDecimal.ZERO)) { "Define los mínimos amarillos; el mínimo por hora no aplica si usas solo inDrive" }
         require(greenKm >= yellowKm && greenHour >= yellowHour) { "Los mínimos verdes deben ser mayores o iguales a los amarillos" }
-        require(maxPickupKm.isFinite() && maxPickupKm >= 0 && dailyGoal > BigDecimal.ZERO) { "Revisa recogida y meta diaria" }
+        require(maxPickupKm.isFinite() && maxPickupKm >= 0 && dailyGoal >= BigDecimal.ZERO) { "Revisa recogida y meta diaria" }
         require(commissions.values.all { it >= BigDecimal.ZERO && it < BigDecimal.ONE }) { "Comisión entre 0 y menos de 100%" }
         require(overlaySeconds in 3..60) { "Duración entre 3 y 60 segundos" }
         require(enabled.isNotEmpty() && (country != Country.CL || Platform.DIDI !in enabled)) { "Selecciona plataformas válidas para el país" }

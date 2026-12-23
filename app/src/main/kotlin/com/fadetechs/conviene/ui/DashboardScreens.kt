@@ -64,11 +64,9 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
         Text(label,Modifier.padding(horizontal=8.dp,vertical=6.dp),style=MaterialTheme.typography.labelSmall)
     }
 }
-@Composable internal fun ConvieneTopBar(config: DriverConfig, city: String, entitlement: Entitlement, migration: () -> Unit, premium: () -> Unit) {
+@Composable internal fun ConvieneTopBar(config: DriverConfig, city: String, entitlement: Entitlement, migration: () -> Unit, premium: () -> Unit,
+    unread: Int = 0, notifications: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().background(AppColors.canvas).statusBarsPadding().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        Surface(shape=RoundedCornerShape(12.dp),color=AppColors.green.copy(alpha=.12f),contentColor=AppColors.green) {
-            Text("C",Modifier.padding(horizontal=10.dp,vertical=6.dp),fontWeight=FontWeight.Bold)
-        }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text("Conviene",style=MaterialTheme.typography.titleSmall)
@@ -77,6 +75,11 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
                 }
             }
             Text("$city · Análisis local",style=MaterialTheme.typography.labelSmall,color=AppColors.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
+        IconButton(notifications,Modifier.testTag("notification_bell")) {
+            BadgedBox(badge={if(unread>0) Badge(containerColor=AppColors.green,contentColor=AppColors.canvas){Text(unread.toString())}}) {
+                Icon(Icons.Default.Notifications,if(unread>0) "Notificaciones, $unread sin leer" else "Notificaciones",tint=AppColors.cream)
+            }
         }
         IconButton(migration,Modifier.testTag("migration_entry")) {Icon(Icons.Default.FileDownload,"Datos locales",tint=AppColors.muted)}
         Surface(onClick=premium,modifier=Modifier.heightIn(min=48.dp).testTag("nav_premium"),shape=RoundedCornerShape(12.dp),color=AppColors.orange.copy(alpha=.12f),contentColor=AppColors.orange) {
@@ -112,6 +115,7 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val radarLifecycle = LocalActivity.current as? LifecycleOwner ?: LocalLifecycleOwner.current
     val active by vm.radar.active.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val starting by vm.radar.starting.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
+    val checkingAccess by vm.checkingAccess.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val message by vm.radar.message.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val evaluations by vm.radar.evaluations.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
     val capturing by vm.radar.capturing.collectAsStateWithLifecycle(lifecycleOwner=radarLifecycle)
@@ -150,29 +154,30 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     val expenses=ledger.expenses.filter {it.country==config.country&&localDay(it.timestamp)==today}
     val extras=ledger.extras.filter {it.country==config.country&&localDay(it.timestamp)==today}
     val report=Finance.summarize(trips,expenses,extras)
+    val estimatedNet=report.estimatedNet
     val shift=ledger.shifts.firstOrNull {it.endedAt==null}
     val evaluated=ledger.offers.count {it.offer.country==config.country&&localDay(it.offer.timestamp)==today}
-    val energy=trips.filter {it.incomeConfirmed}.fold(BigDecimal.ZERO){sum,t->sum+(t.evaluation.energyCost?:BigDecimal.ZERO)}
+    val pricedTrips=trips.filter {it.incomeConfirmed}
+    val energy=if(pricedTrips.any {it.evaluation.energyCost==null}) null else pricedTrips.fold(BigDecimal.ZERO){sum,t->sum+t.evaluation.energyCost!!}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        TrialOfferBanner(vm)
         ContentCard {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         val pulse=if(active){val transition=rememberInfiniteTransition(label="Radar");val alpha by transition.animateFloat(.35f,1f,infiniteRepeatable(tween(1200),RepeatMode.Reverse),label="Estado");alpha}else 1f
                         Box(Modifier.size(8.dp).alpha(pulse).background(if(active)AppColors.green else AppColors.muted,RoundedCornerShape(50)))
-                        Text(if(starting) "Iniciando radar…" else if(active)"Radar escuchando" else "Radar en pausa",style=MaterialTheme.typography.titleMedium)
+                        Text(if(checkingAccess) "Verificando acceso…" else if(starting) "Iniciando radar…" else if(active)"Radar escuchando" else "Radar en pausa",style=MaterialTheme.typography.titleMedium)
                     }
                     Text(when {starting->"Comprobando permisos y acceso";active->"Analizando ofertas visibles";message!="Detector detenido"->message;!entitlement.permitsAnalysis(System.currentTimeMillis())->"Acceso pendiente · abre Premium";else->"Listo para tu próxima oferta"},style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
                 }
                 FilledIconButton({
                     when {
                         active -> vm.stopRadar()
-                        !entitlement.permitsAnalysis(System.currentTimeMillis()) -> premium()
-                        !readingAllowed -> accessibilityPrompt=true
-                        else -> vm.startRadar()
+                        else -> vm.prepareRadarStart(ready={if(!readingAllowed) accessibilityPrompt=true else vm.startRadar()},purchase=premium)
                     }
-                },enabled=config.configured && !starting,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
-                    if(starting) CircularProgressIndicator(Modifier.size(28.dp),strokeWidth=2.dp)
+                },enabled=config.configured && !starting && !checkingAccess,modifier=Modifier.size(64.dp).testTag("radar_control"),shape=RoundedCornerShape(16.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(active)AppColors.red else AppColors.green,contentColor=AppColors.canvas)) {
+                    if(starting || checkingAccess) CircularProgressIndicator(Modifier.size(28.dp),strokeWidth=2.dp)
                     else Icon(if(active)Icons.Default.Stop else Icons.Default.PlayArrow,if(active)"Detener radar" else "Iniciar radar",Modifier.size(34.dp))
                 }
             }
@@ -206,13 +211,15 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
             if(active && message.isNotBlank()&&message!="Detector detenido") Text(message,style=MaterialTheme.typography.bodySmall,color=AppColors.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
         }
         ContentCard {
-            Text("Meta diaria",style=MaterialTheme.typography.titleSmall)
+            Text(if(config.dailyGoal.signum()>0) "Meta diaria" else "Tu día",style=MaterialTheme.typography.titleSmall)
             Text("Utilidad libre hoy · estimada",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
             Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(displayAmount(report.estimatedNet,config.country),color=AppColors.green,style=MaterialTheme.typography.displaySmall)
-                Text("/ ${displayAmount(config.dailyGoal,config.country)}",Modifier.padding(bottom=4.dp),color=AppColors.muted,style=MaterialTheme.typography.bodySmall)
+                if(config.dailyGoal.signum()>0) Text("/ ${displayAmount(config.dailyGoal,config.country)}",Modifier.padding(bottom=4.dp),color=AppColors.muted,style=MaterialTheme.typography.bodySmall)
             }
-            LinearProgressIndicator(progress={if(config.dailyGoal.signum()>0)report.estimatedNet.divide(config.dailyGoal,MathContext.DECIMAL64).toFloat().coerceIn(0f,1f)else 0f},modifier=Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(12.dp)),color=AppColors.green,trackColor=AppColors.surface)
+            if(config.dailyGoal.signum()>0 && estimatedNet!=null) LinearProgressIndicator(progress={estimatedNet.divide(config.dailyGoal,MathContext.DECIMAL64).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(12.dp)),color=AppColors.green,trackColor=AppColors.surface)
+            if(report.estimatedNet==null || config.efficiency==0.0 || config.energyPrice.signum()==0) Text("Agrega tus costos en Reglas si quieres estimar tu utilidad. El semáforo funciona con el pago ofrecido.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+            if(config.dailyGoal.signum()==0) TextButton(settings){Text("Agregar meta diaria (opcional)")}
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 SmallMetric("Promedio /km",displayAmount(report.perKm,config.country),Modifier.weight(1f))
                 SmallMetric("Evaluados",evaluated.toString(),Modifier.weight(1f))
@@ -311,23 +318,25 @@ internal fun localDay(at: Long): java.time.LocalDate = Instant.ofEpochMilli(at).
     StatePill("${report.completedTrips} viajes · ${"%.1f".format(report.totalKm)} km  |  ${displayAmount(report.perKm,config.country)}/km · ${displayAmount(report.perHour,config.country)}/h",AppColors.muted)
     if(report.pendingIncomeTrips > 0) Text("Importes parciales: ${report.pendingIncomeTrips} viaje(s) terminado(s) con ingreso por confirmar. Se excluyen de los importes y costos mostrados.",style=MaterialTheme.typography.bodySmall,color=AppColors.orange)
     if(!report.completeDurations)StatePill("Duración incompleta · $/h no disponible",AppColors.orange)
+    if(report.estimatedCosts==null) Text("Costos y utilidad pendientes: faltan datos de costos en los viajes registrados. La caja real sigue mostrando tus ingresos y gastos confirmados.",style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
     ContentCard {
         Text("Últimos 7 días",style=MaterialTheme.typography.titleSmall)
         val days=(6L downTo 0L).map {end.minusDays(it)}
         val reports=days.map {day->Finance.summarize(ledger.trips.filter {it.evaluation.offer.country==config.country&&localDay(it.finishedAt?:it.evaluation.offer.timestamp)==day},ledger.expenses.filter {it.country==config.country&&localDay(it.timestamp)==day},ledger.extras.filter {it.country==config.country&&localDay(it.timestamp)==day})}
         val description=days.mapIndexed {i,d->"$d: utilidad ${displayAmount(reports[i].estimatedNet,config.country)}, costo ${displayAmount(reports[i].estimatedCosts,config.country)}"}.joinToString("; ")
         Canvas(Modifier.fillMaxWidth().height(120.dp).testTag("finance_chart").semantics {contentDescription=description}) {
-            val maxPositive=reports.maxOf {maxOf(it.estimatedNet.toFloat(),it.estimatedCosts.toFloat(),0f)}
-            val maxNegative=reports.maxOf {(-it.estimatedNet.toFloat()).coerceAtLeast(0f)}
+            val maxPositive=reports.maxOf {maxOf(it.estimatedNet?.toFloat()?:0f,it.estimatedCosts?.toFloat()?:0f,0f)}
+            val maxNegative=reports.maxOf {(-(it.estimatedNet?.toFloat()?:0f)).coerceAtLeast(0f)}
             val span=(maxPositive+maxNegative).coerceAtLeast(1f)
             val plot=size.height-8f
             val zero=plot*(maxPositive/span)
             drawLine(AppColors.line,Offset(0f,zero),Offset(size.width,zero),1.dp.toPx())
             val slot=size.width/7
             reports.forEachIndexed {i,r->
-                val value=r.estimatedNet.toFloat();val height=kotlin.math.abs(value)/span*plot
+                val value=r.estimatedNet?.toFloat() ?: return@forEachIndexed
+                val height=kotlin.math.abs(value)/span*plot
                 drawRoundRect(if(value>=0)AppColors.green else AppColors.red,Offset(i*slot+slot*.18f,if(value>=0)zero-height else zero),Size(slot*.28f,height),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-                val costs=r.estimatedCosts.toFloat()/span*plot
+                val costs=(r.estimatedCosts?.toFloat()?:0f)/span*plot
                 drawRoundRect(AppColors.orange.copy(alpha=.8f),Offset(i*slot+slot*.52f,zero-costs),Size(slot*.24f,costs),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
             }
         }

@@ -10,6 +10,7 @@ local.properties
 *.jks
 *.keystore
 service-account*.json
+google-services.json
 *.log
 .emulator/
 .npm-cache/*

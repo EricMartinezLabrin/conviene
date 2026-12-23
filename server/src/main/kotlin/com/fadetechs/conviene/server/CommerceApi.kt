@@ -19,6 +19,10 @@ fun Application.commerceApi(store: CommerceStore, authenticate: (String?) -> Mar
         return principal
     }
     routing {
+        get("/v1/account/premium-history") {
+            val who=call.who()
+            call.respond(withContext(Dispatchers.IO) { store.premiumHistory(who.subject) })
+        }
         put("/v1/account/profile") {
             val who=call.who(); val input=call.marketBody<AccountCountry>()
             withContext(Dispatchers.IO) { store.confirmCountry(who,input.country) }

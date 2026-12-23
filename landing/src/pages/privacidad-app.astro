@@ -101,8 +101,8 @@ const pending = legalPublicationErrors(config).length > 0;
       Sincronizamos con nuestro servidor el identificador de tu cuenta, tu
       nombre y tu correo principal verificado para atenderte y gestionar tu
       relación con Conviene, aunque todavía no hayas comprado una suscripción.
-      Te pedimos confirmar tu país para mostrar tu cuenta al equipo comercial
-      correspondiente; no lo obtenemos del GPS. Los administradores y miembros
+      El país asociado a la moneda que eliges en la configuración permite mostrar
+      tu cuenta al equipo comercial correspondiente; no lo obtenemos del GPS. Los administradores y miembros
       autorizados del equipo comercial pueden consultar estos datos según su
       país, rango y cartera asignada. Esto no activa la contribución de
       estadísticas de ofertas ni autoriza comunicaciones publicitarias.
@@ -123,6 +123,23 @@ const pending = legalPublicationErrors(config).length > 0;
       cobro, días concedidos y auditoría. El panel registra esos movimientos; no
       procesa tarjetas. Estos registros no se borran al eliminar estadísticas de
       ofertas.
+    </p>
+    <h2>Mensajes y notificaciones de tu cuenta</h2>
+    <p>
+      Si permites las notificaciones, la app puede registrar en nuestro servidor
+      un identificador de instalación, una dirección técnica de mensajería,
+      la cuenta vinculada y la fecha de actualización. Utilizamos Firebase Cloud
+      Messaging de Google para transmitir mensajes de Conviene a los dispositivos
+      registrados. El equipo autorizado puede enviar mensajes a una cuenta o a
+      las cuentas dentro de su alcance; conservamos el contenido y el estado del
+      envío para su seguimiento. No requiere tener Premium activo.
+    </p>
+    <p>
+      Puedes desactivar los avisos en los ajustes de Android. Al volver a la app
+      se solicita retirar el registro del servidor; mientras tanto, el teléfono
+      no muestra avisos con el permiso desactivado. Al cerrar o cambiar de cuenta
+      se limpian los mensajes visibles y se descartan los destinados a otra
+      cuenta. Permitir avisos no activa el radar ni la contribución estadística.
     </p>
     <h2 id="estadisticas">Estadísticas: una decisión independiente</h2>
     <p>
@@ -175,7 +192,8 @@ const pending = legalPublicationErrors(config).length > 0;
       Utilizamos <a href="https://clerk.com/legal/privacy">Clerk</a> para
       autenticación,{" "}
       <a href="https://policies.google.com/privacy">Google Play</a> para compras
-      y Google ML Kit para reconocimiento de texto local. ML Kit puede tratar
+      y Firebase Cloud Messaging para notificaciones. Google ML Kit realiza el
+      reconocimiento de texto local. ML Kit puede tratar
       métricas técnicas y de diagnóstico del SDK conforme a la{" "}
       <a href="https://developers.google.com/ml-kit/terms">
         información de Google

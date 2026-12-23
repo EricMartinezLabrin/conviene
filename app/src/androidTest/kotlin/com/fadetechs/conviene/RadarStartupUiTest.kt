@@ -17,7 +17,7 @@ class RadarStartupUiTest {
     @org.junit.Before fun allowRealAccessibilityBinding() {
         androidx.test.uiautomator.Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
     }
-    @Test fun playWithoutActiveAccessOpensPremiumAndCanBeDismissedAndOpenedAgain() {
+    @Test fun playWithUnverifiableAccessShowsRetryAndDoesNotOfferAnotherPurchase() {
         require(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Use an isolated emulator" }
         val model=ViewModelProvider(compose.activity)[AppViewModel::class.java]
         runBlocking {
@@ -34,12 +34,12 @@ class RadarStartupUiTest {
             compose.onNodeWithTag("nav_home").performClick()
             repeat(2) {
                 compose.onNodeWithTag("radar_control").performScrollTo().performClick()
-                compose.onNodeWithTag("premium_sheet").assertIsDisplayed()
-                compose.onNodeWithText("Conviene Premium").assertIsDisplayed()
+                compose.waitUntil(10_000) { !model.checkingAccess.value && model.error.value!=null }
+                compose.onNodeWithTag("premium_sheet").assertDoesNotExist()
+                compose.onNodeWithText("No se pudo comprobar el acceso de tu cuenta. Revisa tu conexión y vuelve a iniciar el radar.").assertIsDisplayed()
                 assertFalse(model.radar.active.value)
                 assertFalse(model.radar.starting.value)
-                assertNull(model.error.value)
-                UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+                compose.onNodeWithText("Entendido").performClick()
                 compose.onNodeWithTag("premium_sheet").assertDoesNotExist()
             }
         } finally { model.stopRadar() }
@@ -56,9 +56,10 @@ class RadarStartupUiTest {
             model.prefs.bindAccount("shift-start-ui-fixture",false)
             model.repository.clear()
             model.prefs.confirmAccountCountry(Country.MX)
-            model.prefs.saveConfig(DriverConfig(energyPrice=decimal("24"),efficiency=12.0,maintenancePerKm=decimal("0.8"),
-                yellowKm=decimal("6"),yellowHour=decimal("120"),greenKm=decimal("10"),greenHour=decimal("180"),dailyGoal=decimal("800")))
-            model.prefs.setDevelopmentAccess(true)
+            model.prefs.saveConfig(DriverConfig(yellowKm=decimal("6"),yellowHour=decimal("120"),greenKm=decimal("10"),greenHour=decimal("180")))
+            model.prefs.setDevelopmentAccess(false)
+            val now=System.currentTimeMillis()
+            model.prefs.saveManualAccess(Entitlement(true,now+90*86_400_000L,now,"MANUAL_ACTIVE"),com.fadetechs.conviene.data.accountOwner("shift-start-ui-fixture"))
             model.prefs.setScreenReadingConsent(true)
         }
         try {
@@ -69,7 +70,10 @@ class RadarStartupUiTest {
             assertNull(model.ledger.value.shifts.single().endedAt)
         } finally {
             model.stopRadar()
-            runBlocking { model.repository.clear();model.prefs.setDevelopmentAccess(false);model.prefs.setScreenReadingConsent(false) }
+            runBlocking {
+                model.repository.clear();model.prefs.setDevelopmentAccess(false);model.prefs.setScreenReadingConsent(false)
+                model.prefs.saveManualAccess(Entitlement(),com.fadetechs.conviene.data.accountOwner("shift-start-ui-fixture"))
+            }
             device.executeShellCommand("settings put secure enabled_accessibility_services ''")
             device.executeShellCommand("settings put secure accessibility_enabled 0")
         }
@@ -85,8 +89,7 @@ class RadarStartupUiTest {
         runBlocking {
             model.prefs.bindAccount("radar-service-fixture",false)
             model.prefs.confirmAccountCountry(Country.MX)
-            model.prefs.saveConfig(DriverConfig(energyPrice=decimal("24"),efficiency=12.0,maintenancePerKm=decimal("0.8"),
-                yellowKm=decimal("6"),yellowHour=decimal("120"),greenKm=decimal("10"),greenHour=decimal("180"),dailyGoal=decimal("800")))
+            model.prefs.saveConfig(DriverConfig(yellowKm=decimal("6"),yellowHour=decimal("120"),greenKm=decimal("10"),greenHour=decimal("180")))
             model.prefs.setDevelopmentAccess(true)
             model.prefs.setScreenReadingConsent(true)
         }

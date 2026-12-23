@@ -91,6 +91,9 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     var migrationSheet by rememberSaveable { mutableStateOf(false) }
     val city=regions.firstOrNull {it.id==consent.regionId && it.country==config.country}?.name ?: "Ciudad sin elegir"
     val nav = rememberNavController()
+    val inbox by vm.prefs.inbox.collectAsStateWithLifecycle(initialValue=AccountInbox())
+    val owner by vm.prefs.owner.collectAsStateWithLifecycle(initialValue="legacy")
+    val messages=if(inbox.owner==owner) inbox.messages else emptyList()
     var edit by remember { mutableStateOf<Editor?>(null) }
     var deletion by remember { mutableStateOf<Pair<String, String>?>(null) }
     val entry by nav.currentBackStackEntryAsState()
@@ -110,6 +113,14 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
         return
     }
     val reviewRadar by vm.reviewRadarRequested.collectAsStateWithLifecycle()
+    val inboxRequested by vm.inboxRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(inboxRequested) {
+        if(inboxRequested) {
+            premiumSheet=false; migrationSheet=false; edit=null; deletion=null
+            nav.navigate("notifications"){launchSingleTop=true}
+            vm.inboxRequested.value=false
+        }
+    }
     LaunchedEffect(reviewRadar) {
         if(reviewRadar) {
             premiumSheet=false; migrationSheet=false; edit=null; deletion=null; vm.error.value=null
@@ -120,7 +131,8 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
     Scaffold(
         modifier=if(premiumSheet||migrationSheet||edit!=null)Modifier.clearAndSetSemantics{}else Modifier,
         containerColor=AppColors.canvas,
-        topBar={ConvieneTopBar(config,city,entitlement,{migrationSheet=true},{premiumSheet=true})},
+        topBar={ConvieneTopBar(config,city,entitlement,{migrationSheet=true},{premiumSheet=true},messages.count {!it.read},
+            {nav.navigate("notifications"){launchSingleTop=true}})},
         bottomBar={
             NavigationBar(containerColor=AppColors.canvas,tonalElevation=0.dp,modifier=Modifier.border(BorderStroke(1.dp,AppColors.line))) {
                 listOf("home" to "Radar","history" to "Finanzas","market" to "Mercado","settings" to "Reglas").forEach {(route,label)->
@@ -142,6 +154,12 @@ private fun decimalInput(text: String): BigDecimal = text.trim().replace(',', '.
                 composable("history") {History(config,ledger,{edit=it},{id,kind->deletion=id to kind})}
                 composable("market") {MarketAndParking(vm,config,activity,requestLocation)}
                 composable("settings") {SettingsPage(vm,config)}
+                composable("notifications") {
+                    NotificationInbox(messages,{nav.popBackStack()}) { id ->
+                        val messageOwner=inbox.owner
+                        vm.action(false) { vm.prefs.readMessage(messageOwner,id) }
+                    }
+                }
             }
         }
     }
@@ -456,9 +474,10 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
     val catalogMessage by vm.subscriptions.catalogMessage.collectAsStateWithLifecycle()
     val message by vm.subscriptions.message.collectAsStateWithLifecycle()
     val busy by vm.subscriptions.busy.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<com.fadetechs.conviene.billing.Plan?>(null) }
+
     Page {
         PageTitle("Conviene Premium", "MÁS CLARIDAD EN CADA VIAJE", AppColors.pink)
+        TrialOfferBanner(vm)
         if(BuildConfig.DEBUG) Panel {
             Text("Premium de desarrollo", fontWeight = FontWeight.Bold)
             Text("24 horas de acceso local · Solo debug")
@@ -515,7 +534,7 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         plans.sortedBy { if(it.offer.basePlanId=="annual") 0 else 1 }.forEach { plan ->
             val savings=if(plan.offer.basePlanId=="annual" && monthly!=null)
                 com.fadetechs.conviene.billing.annualSavingsPercent(monthly.phases,plan.phases) else null
-            PremiumPlanCard(plan,savings,!busy) { selected=plan }
+            PremiumPlanCard(plan,savings,!busy) { vm.subscriptions.buy(activity,plan) }
         }
         Text("Google Play confirma el precio y el periodo definitivos antes de suscribirte.",style=MaterialTheme.typography.bodySmall)
         HorizontalDivider(color=AppColors.line)
@@ -528,8 +547,22 @@ data class Editor(val kind: String, val trip: Trip? = null, val expense: Expense
         Text("Acceso sin conexión: hasta 24 h, sin superar la vigencia.", style = MaterialTheme.typography.bodySmall)
         PrivacyPolicyLink(vm)
     }
-    selected?.let { plan -> AlertDialog(onDismissRequest = { selected = null }, title = { Text("Suscripción ${plan.title.lowercase()}") },
-        text = { Text("${plan.price}\n${if(plan.hasTrial) "El periodo gratuito solo aplica si Google Play confirma tu elegibilidad. " else ""}${plan.renewal} Google Play muestra el cobro definitivo antes de confirmar.") },
-        confirmButton = { TextButton({ vm.subscriptions.buy(activity, plan); selected = null }) { Text("Continuar en Google Play") } },
-        dismissButton = { TextButton({ selected = null }) { Text("Cancelar") } }) }
+}
+
+@Composable internal fun TrialOfferBanner(vm: AppViewModel) {
+    if(!BuildConfig.PLAY_BILLING_ENABLED) return
+    val activity=androidx.activity.compose.LocalActivity.current ?: return
+    val history by vm.premiumHistory.collectAsStateWithLifecycle()
+    val entitlement by vm.entitlement.collectAsStateWithLifecycle()
+    val plans by vm.subscriptions.plans.collectAsStateWithLifecycle()
+    val busy by vm.subscriptions.busy.collectAsStateWithLifecycle()
+    val plan=plans.filter {com.fadetechs.conviene.billing.offersSevenDayTrial(it.phases)}
+        .minByOrNull {if(it.offer.basePlanId=="monthly") 0 else 1}
+    if(!com.fadetechs.conviene.billing.showTrialBanner(history,entitlement.permitsAnalysis(System.currentTimeMillis()),plan!=null) || busy) return
+    Panel {
+        Text("Pruébalo gratis por 7 días",style=MaterialTheme.typography.titleLarge,color=AppColors.green)
+        Text("Activa Premium y conoce todas las herramientas de Conviene.")
+        Text(plan!!.renewal,style=MaterialTheme.typography.bodySmall,color=AppColors.muted)
+        OutlinedButton({vm.subscriptions.buy(activity,plan)},Modifier.fillMaxWidth().testTag("start_free_trial")) {Text("Probar 7 días gratis")}
+    }
 }
